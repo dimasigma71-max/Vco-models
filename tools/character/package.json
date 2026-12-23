@@ -1,0 +1,16 @@
+{
+  "name": "vco-character-build",
+  "private": true,
+  "type": "module",
+  "scripts": { "build": "node build.mjs" },
+  "dependencies": {
+    "@gltf-transform/core": "^4.2.0",
+    "@gltf-transform/extensions": "^4.2.0",
+    "@gltf-transform/functions": "^4.2.0",
+    "@napi-rs/canvas": "^0.1.80",
+    "draco3d": "^1.5.7",
+    "esbuild": "^0.25.0",
+    "meshoptimizer": "^0.24.0",
+    "three": "0.188.0"
+  }
+}

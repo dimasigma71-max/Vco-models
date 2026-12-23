@@ -1,0 +1,286 @@
+// VCO full-game headless smoke test: jsdom + three.js + локальные GLB.
+import fs from 'fs';
+import {JSDOM, VirtualConsole} from 'jsdom';
+import {createRequire} from 'module';
+import path from 'path';
+import {fileURLToPath} from 'url';
+const require=createRequire(import.meta.url);
+
+const ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
+const THREE_DIR=path.dirname(require.resolve('three/package.json'));
+const errors=[];
+const infolog=[];
+{const _ci=console.info.bind(console),_cl=console.log.bind(console),_cw=console.warn.bind(console);
+console.info=(...a)=>{infolog.push(a.join(' '));_ci(...a)};
+console.log=(...a)=>{infolog.push(a.join(' '));_cl(...a)};
+console.warn=(...a)=>{infolog.push(a.join(' '));_cw(...a)}}
+const vc=new VirtualConsole();
+vc.on('jsdomError',e=>errors.push('jsdomError: '+e.message));
+vc.on('error',(...a)=>errors.push('console.error: '+a.join(' ')));
+
+
+const html=fs.readFileSync(ROOT+'/index.html','utf8');
+const dom=new JSDOM(html,{runScripts:'outside-only',pretendToBeVisual:false,url:'https://vco.test/',virtualConsole:vc});
+const w=dom.window;
+
+// ---- виртуальное время ----
+let vnow=1000;
+const perf={now:()=>vnow,addEventListener(){},removeEventListener(){}};
+try{Object.defineProperty(w,'performance',{value:perf,configurable:true})}catch(e){w.performance.now=()=>vnow}
+Object.defineProperty(globalThis,'performance',{value:perf,configurable:true});
+
+// ---- rAF ----
+const rafQ=[];
+const raf=cb=>{rafQ.push(cb);return rafQ.length};
+w.requestAnimationFrame=raf;
+w.cancelAnimationFrame=()=>{};
+globalThis.requestAnimationFrame=raf;
+
+// ---- canvas 2D stub ----
+const grad={addColorStop(){}};
+const ctx2d=()=>new Proxy({},{get:(t,p)=>{
+  if(p==='createRadialGradient'||p==='createLinearGradient')return()=>grad;
+  if(p==='measureText')return()=>({width:10});
+  if(p==='canvas')return null;
+  return typeof t[p]!=='undefined'?t[p]:(t[p]=(...a)=>{});
+},set:(t,p,v)=>{t[p]=v;return true}});
+w.HTMLCanvasElement.prototype.getContext=function(){return ctx2d()};
+
+// ---- глобальные объекты браузера ----
+globalThis.window=w;
+globalThis.document=w.document;
+globalThis.self=globalThis;
+globalThis.localStorage=w.localStorage;
+try{Object.defineProperty(globalThis,"navigator",{value:w.navigator,configurable:true})}catch(e){}
+globalThis.MutationObserver=w.MutationObserver;
+globalThis.confirm=()=>true; w.confirm=()=>true;
+globalThis.alert=()=>{}; w.alert=()=>{};
+globalThis.prompt=()=>null; w.prompt=()=>null;
+
+// ---- three.js ----
+const THREE=require('three/build/three.js');
+globalThis.THREE=THREE;
+const loadUMD=p=>{const code=fs.readFileSync(p,'utf8');new Function(code)()};
+loadUMD(THREE_DIR+'/examples/js/loaders/GLTFLoader.js');
+loadUMD(THREE_DIR+'/examples/js/loaders/DRACOLoader.js');
+loadUMD(THREE_DIR+'/examples/js/utils/SkeletonUtils.js');
+
+THREE.WebGLRenderer=class{
+  constructor(opts={}){
+    this.domElement=(opts&&opts.canvas)||w.document.createElement('canvas');
+    this.shadowMap={enabled:false,type:0};
+    this.capabilities={getMaxAnisotropy:()=>4};
+    this.toneMapping=0;this.toneMappingExposure=1;
+  }
+  setPixelRatio(){} setSize(){} setClearColor(){} render(){} dispose(){}
+};
+THREE.TextureLoader.prototype.load=function(u,onLoad){const t=new THREE.Texture();if(onLoad)queueMicrotask(()=>onLoad(t));return t};
+THREE.ImageBitmapLoader.prototype.load=THREE.TextureLoader.prototype.load;
+THREE.DRACOLoader.prototype.preload=function(){return this};
+THREE.DRACOLoader.prototype._loadLibrary=()=>Promise.resolve();
+THREE.DRACOLoader.prototype.getDecoderModule=()=>Promise.resolve({});
+process.on('uncaughtException',e=>errors.push('uncaught: '+(e&&e.message)));
+process.on('unhandledRejection',e=>errors.push('unhandledRejection: '+((e&&e.stack)||String(e)).slice(0,600)));
+// GLB — из локальных файлов репозитория
+THREE.GLTFLoader.prototype.load=function(url,onLoad,onProgress,onError){
+  const name=String(url).split('/').pop().split('?')[0];
+  const file=ROOT+'/'+name; // модели встроены в index.html, сюда попадаем только без встроенной копии
+  setImmediate(()=>{
+    try{
+      const buf=fs.readFileSync(file);
+      const ab=buf.buffer.slice(buf.byteOffset,buf.byteOffset+buf.byteLength);
+      this.parse(ab,'',g=>{try{onLoad&&onLoad(g)}catch(e){errors.push('GLB onLoad: '+e.stack)}},e=>{errors.push('GLB parse: '+e);onError&&onError(e)});
+    }catch(e){errors.push('GLB read '+name+': '+e.message);onError&&onError(e)}
+  });
+};
+
+// ---- запуск игрового скрипта ----
+const scripts=[...w.document.querySelectorAll('script')].filter(s=>!s.src).map(s=>s.textContent);
+console.log('inline scripts:',scripts.length);
+for(const s of scripts){
+  // доступ к закрытым переменным игры — только в тесте
+  const code=s.replace('  gameReady=true;\n','  gameReady=true;\n  window.__vcoTest={player,playerModel,owned,equipped};\n');
+  try{new Function(code)()}catch(e){errors.push('SCRIPT THROW: '+e.stack);console.error('SCRIPT THROW',e)}
+}
+
+// ---- драйвер кадров ----
+const tick=()=>new Promise(r=>setImmediate(r));
+async function step(n=1){
+  for(let i=0;i<n;i++){
+    vnow+=16.7;
+    const q=rafQ.splice(0,rafQ.length);
+    for(const cb of q){try{cb(vnow)}catch(e){errors.push('FRAME: '+e.stack)}}
+    if(i%6===5)await tick();
+  }
+  await tick();await tick();
+}
+const key=(code,down)=>w.dispatchEvent(new w.KeyboardEvent(down?'keydown':'keyup',{code,key:code,bubbles:true,cancelable:true}));
+const ptr=(el,type)=>el.dispatchEvent(new w.Event(type,{bubbles:true,cancelable:true}));
+const vis=id=>{const e=w.document.getElementById(id);return e&&!e.classList.contains('hidden')};
+let pass=0,fail=0;
+const ok=(c,l)=>{if(c){pass++;console.log('  ✓',l)}else{fail++;console.log('  ✗ FAIL:',l)}};
+
+(async()=>{
+  console.log('== A. инициализация и регистрация ==');
+  await step(5);
+  ok(typeof w.doRegister!=='undefined'||w.document.getElementById('regForm'),'форма регистрации доступна');
+  const ni=w.document.getElementById('nickInput'),pi=w.document.getElementById('passInput');
+  ni.value='TestBoss';pi.value='12345';
+  ni.dispatchEvent(new w.Event('input',{bubbles:true}));
+  pi.dispatchEvent(new w.Event('input',{bubbles:true}));
+  w.document.getElementById('regForm').dispatchEvent(new w.Event('submit',{cancelable:true,bubbles:true}));
+  await step(5);
+  ok(vis('mainMenu'),'после регистрации — главное меню');
+  ok(w.document.getElementById('moneyDisplay').textContent.includes('$'),'баланс отображается: '+w.document.getElementById('moneyDisplay').textContent);
+
+  console.log('== B. вход в игру (загрузка) ==');
+  w.startGame();
+  await step(220);
+  ok(vis('gameControls'),'HUD игры виден после загрузки');
+  ok(!vis('loadingScreen'),'экран загрузки скрыт');
+
+  console.log('== C. ходьба ==');
+  key('KeyW',true);key('KeyD',true);
+  await step(150);
+  key('KeyW',false);key('KeyD',false);
+  await step(10);
+  w.savePlayerData();
+  const accs=JSON.parse(w.localStorage.getItem('vco_accounts_v1')||'{}');
+  const curId=w.localStorage.getItem('vco_current_id_v1');
+  const pos0=accs[curId]&&accs[curId].player;
+  ok(pos0&&(Math.abs(pos0.x+30)>1||Math.abs(pos0.z+14)>1),'игрок сдвинулся со спавна: '+JSON.stringify(pos0));
+
+  console.log('== D. прыжок ==');
+  w.doJump();
+  await step(80);
+
+  console.log('== E. магазин: покупка оружия ==');
+  const G=w.__vcoTest,akMesh=()=>G.playerModel.group.userData.playerRig.ak;
+  w.document.querySelector('[data-weapon="ak47"]').dispatchEvent(new w.Event('click',{bubbles:true}));await step(3);
+  ok(!G.owned.ak47&&!akMesh().visible&&G.equipped.weapon===null,'до покупки АК нет: ни за спиной, ни в меню оружия');
+  const aE=JSON.parse(w.localStorage.getItem('vco_accounts_v1'));const iE=w.localStorage.getItem('vco_current_id_v1');
+  aE[iE].money=100000;w.localStorage.setItem('vco_accounts_v1',JSON.stringify(aE));w.loadPlayerData(iE);
+  await step(3);
+  w.showShop();
+  await step(5);
+  const items=[...w.document.querySelectorAll('.shop-item')];
+  console.log('shop items:',items.length,items.map(i=>i.querySelector('.name')&&i.querySelector('.name').textContent).join('|'));
+  const wtab=[...w.document.querySelectorAll('.shop-tab')].find(t=>t.dataset&&t.dataset.tab==='weapons');
+  if(wtab){wtab.dispatchEvent(new w.Event('click',{bubbles:true}));await step(3)}
+  const items2=[...w.document.querySelectorAll('.shop-item')];
+  console.log('weapon items:',items2.map(i=>i.querySelector('.name')&&i.querySelector('.name').textContent).join('|'));
+  const pistolItem=items2.find(i=>i.querySelector('.name')&&i.querySelector('.name').textContent.includes('Пистолет'));
+  ok(!!pistolItem,'пистолет есть в магазине');
+  if(pistolItem)pistolItem.querySelector('.buy-btn').dispatchEvent(new w.Event('click',{bubbles:true}));
+  await step(3);
+  const akItem=items2.find(i=>i.querySelector('.name')&&i.querySelector('.name').textContent.includes('AK-47'));
+  const cash=()=>+w.document.getElementById('moneyDisplay').textContent.replace(/\D/g,''),before=cash();
+  if(akItem)akItem.querySelector('.buy-btn').dispatchEvent(new w.Event('click',{bubbles:true}));
+  await step(3);
+  ok(G.owned.ak47&&akMesh().visible&&before-cash()===800,'АК куплен за $800 и появился у персонажа');
+  await step(30); // ожидание GLB оружия
+  ok(true,'покупки без ошибок');
+
+  console.log('== F. стрельба ==');
+  w.startGame();
+  await step(220);
+  ok(vis('gameControls'),'снова в игре');
+  ok(w.document.getElementById('crosshair').style.display==='block','прицел виден с оружием (style.display)');
+  for(let i=0;i<25;i++){w.doAttack();await step(2)}
+  await step(40);
+  ok(w.document.getElementById('ammoDisplay').textContent.length>0,'патроны тратятся: '+w.document.getElementById('ammoDisplay').textContent.trim());
+  w.reloadWeapon();
+  await step(10);
+
+  console.log('== F2. АК за спиной и анимация доставания ==');
+  const slot=k=>w.document.querySelector('[data-weapon="'+k+'"]').dispatchEvent(new w.Event('click',{bubbles:true}));
+  const T=w.__vcoTest;
+  if(T){
+    const rig=T.playerModel.group.userData.playerRig,an=rig.anim,v=new THREE.Vector3(),spine=an.nodes.Spine2;
+    const akZ=()=>{T.player.updateMatrixWorld(true);return spine.worldToLocal(rig.ak.getWorldPosition(v)).z}; // <0 — за спиной
+    slot('fist');await step(150);
+    ok(an.ready(null)&&rig.ak.visible&&akZ()<-0.1,'кулаки: АК висит за спиной (z='+akZ().toFixed(2)+')');
+    slot('ak47');await step(6);
+    ok(an.sw&&an.sw.draw&&an.swClip==='Weapon_Draw','выбрал АК — пошёл клип Weapon_Draw');
+    const am=w.document.getElementById('ammoDisplay').textContent;w.doAttack();
+    ok(w.document.getElementById('ammoDisplay').textContent===am,'пока достаёт — не стреляет');
+    await step(120);
+    ok(an.ready('ak47')&&akZ()>0.1,'АК в руках перед грудью (z='+akZ().toFixed(2)+')');
+    slot('pistol');await step(6);
+    ok(an.swClip==='Weapon_Holster','на пистолет: сначала АК убирается за спину');
+    await step(200);
+    ok(an.ready('pistol')&&rig.pistol.visible&&akZ()<-0.1,'пистолет в руке, АК снова за спиной');
+    slot('fist');await step(10);slot('ak47');await step(250);
+    ok(an.ready('ak47')&&!rig.pistol.visible,'быстрое переключение не ломает состояние');
+  }else ok(false,'тестовый доступ к игроку');
+
+  console.log('== G. полиция ==');
+  w.spawnCopOnFoot();w.spawnCopOnFoot();w.spawnPoliceCar(30);
+  await step(60);
+  key('KeyW',true);await step(120);key('KeyW',false);
+  for(let i=0;i<15;i++){w.doAttack();await step(2)}
+  await step(200);
+
+  console.log('== H. ограбление банкомата ==');
+  w.startATMHack();
+  await step(500);
+  ok(true,'взлом и волны полиции без ошибок');
+
+  console.log('== I. машина: поездка и дрифт ==');
+  w.savePlayerData();
+  const accs2=JSON.parse(w.localStorage.getItem('vco_accounts_v1'));
+  const id2=w.localStorage.getItem('vco_current_id_v1');
+  accs2[id2].player={x:-20,z:-2,rot:0};
+  w.localStorage.setItem('vco_accounts_v1',JSON.stringify(accs2));
+  w.loadPlayerData(id2);
+  await step(5);
+  w.tryEnterCar();
+  await step(5);
+  const gas=w.document.getElementById('btnGas');
+  ptr(gas,'pointerdown');
+  key('Space',true);
+  await step(200);
+  key('Space',false);
+  ptr(gas,'pointerup');
+  await step(30);
+  w.savePlayerData();
+  const accs3=JSON.parse(w.localStorage.getItem('vco_accounts_v1'));
+  const carPos=accs3[id2].car;
+  ok(carPos&&(Math.abs(carPos.x+20)>1||Math.abs(carPos.z+2)>1),'машина ехала: '+JSON.stringify({x:Math.round(carPos.x),z:Math.round(carPos.z)}));
+  ok(w.document.getElementById('speedo')!==null,'спидометр присутствует');
+  w.exitCar();
+  await step(20);
+
+  console.log('== J. работа (такси/доставка) ==');
+  const accs4=JSON.parse(w.localStorage.getItem('vco_accounts_v1'));
+  accs4[id2].player={x:-30,z:-15,rot:0};
+  w.localStorage.setItem('vco_accounts_v1',JSON.stringify(accs4));
+  w.loadPlayerData(id2);
+  await step(5);
+  w.startJob();
+  await step(40);
+  ok(true,'старт работы без ошибок');
+
+  console.log('== K. финал: 150 кадров на месте ==');
+  await step(150);
+
+  console.log('\n== L. фичи GCO 22-23 ==');
+  ok(typeof w.addXP==='function'&&typeof w.updateFeatures==='function','XP-система и updateFeatures на месте');
+  const xpHud=w.document.getElementById('xpHud');ok(xpHud&&xpHud.textContent.includes('LVL'),'XP HUD отображает уровень: '+xpHud.textContent);
+  const xpBefore=xpHud.textContent;w.addXP(500,'тест');ok(xpHud.textContent!==xpBefore,'XP растёт: '+xpBefore+' -> '+xpHud.textContent);
+  ok(w.document.getElementById('btnRace')!==null,'кнопка гонки есть');
+  ok(w.document.getElementById('driftHud')!==null,'drift HUD есть');
+  ok(w.document.getElementById('emotionMenu')===null,'эмоции удалены');ok(w.document.getElementById('btnEmotion')===null,'кнопка эмоций удалена');
+
+  console.log('\n== ОТЧЁТ ==');
+  const loaded=infolog.filter(l=>l.includes('Модель успешно загружена')).length;
+  const loadErr=infolog.filter(l=>l.includes('Ошибка загрузки')).length;
+  ok(loaded>=9,'GLB загружено: '+loaded+' (ошибок загрузки: '+loadErr+')');
+  ok(!infolog.some(l=>l.includes('Масштаб скорректирован')),'масштаб игрока стабилен (без коррекции verify)');
+  ok(!infolog.some(l=>l.includes('запасную модель')),'фолбэк не понадобился');
+  const real=errors.filter(e=>!/Not implemented|Could not load|jsdomError: Uncaught \[TypeError: e\.pointerId/.test(e));
+  if(real.length){console.log('ОШИБКИ ('+real.length+'):');real.slice(0,12).forEach(e=>console.log('  -',String(e).slice(0,400)))}
+  else console.log('Ошибок не найдено');
+  console.log('RESULT: '+pass+' passed, '+fail+' failed, '+real.length+' errors');
+  process.exit(fail||real.length?1:0);
+})().catch(e=>{console.error('SIM CRASH',e);process.exit(2)});
