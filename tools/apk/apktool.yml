@@ -12,8 +12,8 @@ packageInfo:
   forcedPackageId: '127'
   renameManifestPackage: null
 versionInfo:
-  versionCode: '2'
-  versionName: '1.1'
+  versionCode: '3'
+  versionName: '1.2'
 doNotCompress:
 - resources.arsc
 - png

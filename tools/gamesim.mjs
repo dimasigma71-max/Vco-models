@@ -99,7 +99,7 @@ const scripts=[...w.document.querySelectorAll('script')].filter(s=>!s.src).map(s
 console.log('inline scripts:',scripts.length);
 for(const s of scripts){
   // доступ к закрытым переменным игры — только в тесте
-  const code=s.replace('  gameReady=true;\n','  gameReady=true;\n  window.__vcoTest={player,playerModel,owned,equipped};\n');
+  const code=s.replace('  gameReady=true;\n','  gameReady=true;\n  Object.assign(window.__vcoTest,{player,playerModel,owned,equipped,cheats,hp:()=>playerHealth});\n');
   try{new Function(code)()}catch(e){errors.push('SCRIPT THROW: '+e.stack);console.error('SCRIPT THROW',e)}
 }
 
@@ -198,6 +198,7 @@ const ok=(c,l)=>{if(c){pass++;console.log('  ✓',l)}else{fail++;console.log('  
   if(T){
     const rig=T.playerModel.group.userData.playerRig,an=rig.anim,v=new THREE.Vector3(),spine=an.nodes.Spine2;
     const akZ=()=>{T.player.updateMatrixWorld(true);return spine.worldToLocal(rig.ak.getWorldPosition(v)).z}; // <0 — за спиной
+    T.cheats.godMode=true;w.removeAllPolice(); // чтобы полиция не убила игрока посреди проверки
     slot('fist');await step(150);
     ok(an.ready(null)&&rig.ak.visible&&akZ()<-0.1,'кулаки: АК висит за спиной (z='+akZ().toFixed(2)+')');
     slot('ak47');await step(6);
@@ -212,6 +213,17 @@ const ok=(c,l)=>{if(c){pass++;console.log('  ✓',l)}else{fail++;console.log('  
     ok(an.ready('pistol')&&rig.pistol.visible&&akZ()<-0.1,'пистолет в руке, АК снова за спиной');
     slot('fist');await step(10);slot('ak47');await step(250);
     ok(an.ready('ak47')&&!rig.pistol.visible,'быстрое переключение не ломает состояние');
+    // присед: таз ниже, ступни на земле
+    const y=n=>{T.player.updateMatrixWorld(true);return an.nodes[n].getWorldPosition(v).y},hip0=y('Hips'),foot0=y('LeftFoot');
+    const cr=w.document.getElementById('btnCrouch');cr.click();await step(60);
+    ok(y('Hips')<hip0-0.25&&Math.abs(y('LeftFoot')-foot0)<0.08,'присед: таз '+hip0.toFixed(2)+' -> '+y('Hips').toFixed(2)+', ступни на земле');
+    cr.click();await step(60);ok(Math.abs(y('Hips')-hip0)<0.06,'встал в полный рост');
+    // смерть: падает, потом возрождается стоя
+    if(!w.document.getElementById('arrestScreen').classList.contains('hidden'))await new Promise(r=>setTimeout(r,3100)); // арестованный урона не получает
+    T.cheats.godMode=false;w.takeDamage(1e6);await step(90);
+    ok(T.hp()<=0&&y('Head')<0.6,'погиб — лежит на земле (голова y='+y('Head').toFixed(2)+')');
+    await new Promise(r=>setTimeout(r,2100));await step(60);
+    ok(T.hp()>0&&y('Head')>1.8,'возродился — снова стоит (голова y='+y('Head').toFixed(2)+')');
   }else ok(false,'тестовый доступ к игроку');
 
   console.log('== G. полиция ==');
@@ -271,6 +283,45 @@ const ok=(c,l)=>{if(c){pass++;console.log('  ✓',l)}else{fail++;console.log('  
   ok(w.document.getElementById('btnRace')!==null,'кнопка гонки есть');
   ok(w.document.getElementById('driftHud')!==null,'drift HUD есть');
   ok(w.document.getElementById('emotionMenu')===null,'эмоции удалены');ok(w.document.getElementById('btnEmotion')===null,'кнопка эмоций удалена');
+
+  // ===== Магазин: ТРАНСПОРТ вернулся, Мерседес удалён =====
+  ok(w.document.querySelector('.shop-tab[data-tab="vehicles"]')!==null,'вкладка ТРАНСПОРТ вернулась');
+  ok(w.document.querySelector('.shop-tab[data-tab="clothes"]')!==null,'вкладка ОДЕЖДА на месте');
+  ok(!w.document.documentElement.outerHTML.includes("'Mercedes'"),'Мерседес удалён из магазина/кода');
+  ok(!w.document.documentElement.outerHTML.includes('postLoadEggs'),'баг postLoadEggs (яйца) вычищен');
+
+  // ===== Руль: стрелки поворачивают в ту же сторону =====
+  ok(typeof w.__vcoTest==='function'||typeof w.__vcoTest==='object','тест-хук __vcoTest есть');
+  if(!w.__vcoTest.inCar()&&typeof w.tryEnterCar==='function'){w.__vcoTest.tp();w.tryEnterCar()}
+  await step(20);
+  ok(w.__vcoTest.inCar()===true,'игрок сел в машину');
+  w.__vcoTest.setCarSpeed(18);
+  const yaw0=w.__vcoTest.carYaw();
+  const bl=w.document.getElementById('btnSteerLeft');
+  ptr(bl,'pointerdown');
+  await step(25);
+  ptr(bl,'pointerup');
+  w.__vcoTest.setCarSpeed(18);
+  const yaw1=w.__vcoTest.carYaw();
+  ok(yaw1>yaw0+0.02,'ВЛЕВО: машина поворачивает влево (yaw '+yaw0.toFixed(2)+' -> '+yaw1.toFixed(2)+')');
+  const yaw2=w.__vcoTest.carYaw();
+  const br=w.document.getElementById('btnSteerRight');
+  ptr(br,'pointerdown');
+  await step(25);
+  ptr(br,'pointerup');
+  const yaw3=w.__vcoTest.carYaw();
+  ok(yaw3<yaw2-0.02,'ВПРАВО: машина поворачивает вправо (yaw '+yaw2.toFixed(2)+' -> '+yaw3.toFixed(2)+')');
+
+  // ===== Гонка: часы 1:30, жёлтые чекпоинты, тосты 2с =====
+  const ri=w.__vcoTest.raceInfo();
+  ok(ri.limit===90,'гонка: таймер 1:30 (лимит '+ri.limit+'с)');
+  ok(ri.cps===8,'гонка: 8 чекпоинтов');
+  ok(w.__vcoTest.cpMeshes().length===8,'гонка: 8 мешей чекпоинтов в мире');
+  const src=w.document.documentElement.outerHTML;
+  ok(src.includes('color:0xffd24a'),'чекпоинты ЖЁЛТЫЕ (0xffd24a)');
+  ok(src.includes("✔ Чекпоинт '+race.idx+'/'+RACE_CPS.length,2000)"),'тосты чекпоинтов по 2 секунды');
+  ok(src.includes('Время вышло'),'гонка: есть проигрыш по таймеру');
+  ok(src.includes('top:12%'),'алерт маленький (top:12%) и не закрывает экран');
 
   console.log('\n== ОТЧЁТ ==');
   const loaded=infolog.filter(l=>l.includes('Модель успешно загружена')).length;
