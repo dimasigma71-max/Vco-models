@@ -323,6 +323,88 @@ const ok=(c,l)=>{if(c){pass++;console.log('  ✓',l)}else{fail++;console.log('  
   ok(src.includes('Время вышло'),'гонка: есть проигрыш по таймеру');
   ok(src.includes('top:12%'),'алерт маленький (top:12%) и не закрывает экран');
 
+
+  // ===== M. Новые машины: Гелик и Роллс-Ройс (1.3) =====
+  console.log('== M. новые машины Гелик и Роллс-Ройс ==');
+  if(w.__vcoTest.inCar()){w.exitCar();await step(20)}
+  const accM=JSON.parse(w.localStorage.getItem('vco_accounts_v1'));
+  const idM=w.localStorage.getItem('vco_current_id_v1');
+  accM[idM].money=300000;w.localStorage.setItem('vco_accounts_v1',JSON.stringify(accM));w.loadPlayerData(idM);
+  await step(5);
+  const findItem=t=>[...w.document.querySelectorAll('.shop-item')].find(i=>i.querySelector('.name')&&i.querySelector('.name').textContent.includes(t));
+  w.showShop();await step(5);
+  const vtab=[...w.document.querySelectorAll('.shop-tab')].find(t=>t.dataset&&t.dataset.tab==='vehicles');
+  if(vtab){vtab.dispatchEvent(new w.Event('click',{bubbles:true}));await step(5)}
+  const gItem=findItem('G-Class'), cItem=findItem('Rolls-Royce');
+  ok(!!gItem,'Гелик есть в магазине (вкладка ТРАНСПОРТ)');
+  ok(!!cItem,'Роллс-Ройс есть в магазине (вкладка ТРАНСПОРТ)');
+  const carNow=()=>w.__vcoTest.car();
+  // --- Гелик: покупка за $22 000 ---
+  if(gItem){gItem.dispatchEvent(new w.Event('click',{bubbles:true}));await step(10)}
+  const cashM0=cash();
+  const gItem2=findItem('G-Class');
+  if(gItem2)gItem2.querySelector('.buy-btn').dispatchEvent(new w.Event('click',{bubbles:true}));
+  await step(90);
+  ok(G.owned.gclass&&G.equipped.vehicle==='gclass','Гелик куплен и выбран транспортом');
+  ok(cashM0-cash()===22000,'Гелик списан за $22 000 (было '+cashM0+', стало '+cash()+')');
+  ok(carNow()&&carNow().type==='gclass','личная машина заменена на Гелик сразу после покупки');
+  ok(carNow().group.userData.loadedGLB===true,'Гелик: GLB-модель загрузилась (не заглушка)');
+  ok(!!carNow().group.userData.wheelMixer,'Гелик: AnimationMixer wheel_spin подключён');
+  ok((carNow().group.userData.wheelRadius||0)>0.25,'Гелик: радиус колеса определён ('+(carNow().group.userData.wheelRadius||0).toFixed(2)+')');
+  ok((carNow().group.userData.steerNodes||[]).length===2,'Гелик: steer-узлы руля найдены (2)');
+  {const bb=new THREE.Box3().setFromObject(carNow().group);const sz=bb.getSize(new THREE.Vector3());
+   ok(sz.z>5&&sz.z<7.5&&sz.y>1.5&&sz.y<2.8,'Гелик: размер после fit '+sz.x.toFixed(1)+'x'+sz.y.toFixed(1)+'x'+sz.z.toFixed(1));}
+  // --- Гелик: езда, колёса крутятся, руль поворачивается ---
+  w.startGame();await step(180);
+  w.__vcoTest.tp();w.tryEnterCar();await step(10);
+  ok(w.__vcoTest.inCar()===true,'игрок сел в Гелик');
+  const wheelLF=carNow().group.getObjectByName('wheel_lf');
+  ok(!!wheelLF,'Гелик: узел wheel_lf есть в модели');
+  const rot0=wheelLF?wheelLF.rotation.x:0;let maxWheelDelta=0;
+  const gasM=w.document.getElementById('btnGas');ptr(gasM,'pointerdown');
+  for(let i=0;i<24;i++){await step(5);if(wheelLF){let d=Math.abs(wheelLF.rotation.x-rot0)%(Math.PI*2);if(d>Math.PI)d=Math.PI*2-d;if(d>maxWheelDelta)maxWheelDelta=d}}
+  ok(maxWheelDelta>0.2,'Гелик: колёса крутятся при езде (Δrotation.x='+maxWheelDelta.toFixed(2)+')');
+  const slf=carNow().group.getObjectByName('steer_lf');
+  const blM=w.document.getElementById('btnSteerLeft');ptr(blM,'pointerdown');await step(15);ptr(blM,'pointerup');
+  ok(slf&&Math.abs(slf.rotation.y)>0.03,'Гелик: передние колёса поворачиваются за рулём (steer_lf.y='+(slf?slf.rotation.y.toFixed(2):'нет')+')');
+  ptr(gasM,'pointerup');await step(20);
+  w.exitCar();await step(15);
+  // --- Роллс-Ройс: покупка за $40 000, затем продажа за 50% ---
+  const cashM1=cash();
+  w.showShop();await step(5);
+  const vtab2=[...w.document.querySelectorAll('.shop-tab')].find(t=>t.dataset&&t.dataset.tab==='vehicles');
+  if(vtab2){vtab2.dispatchEvent(new w.Event('click',{bubbles:true}));await step(5)}
+  const cItem2=findItem('Rolls-Royce');
+  if(cItem2){cItem2.dispatchEvent(new w.Event('click',{bubbles:true}));await step(10)}
+  const cItem3=findItem('Rolls-Royce');
+  if(cItem3)cItem3.querySelector('.buy-btn').dispatchEvent(new w.Event('click',{bubbles:true}));
+  await step(90);
+  ok(G.owned.cullinan&&G.equipped.vehicle==='cullinan','Роллс-Ройс куплен и выбран транспортом');
+  ok(cashM1-cash()===40000,'Роллс-Ройс списан за $40 000 (было '+cashM1+', стало '+cash()+')');
+  ok(carNow()&&carNow().type==='cullinan'&&carNow().group.userData.loadedGLB===true,'Cullinan: GLB загрузилась и стоит как личная машина');
+  ok(!!carNow().group.userData.wheelMixer&&(carNow().group.userData.steerNodes||[]).length===2,'Cullinan: анимации wheel_spin + steer подключены');
+  const sellBtn=w.document.getElementById('shopSell');
+  ok(sellBtn&&!sellBtn.classList.contains('hidden')&&sellBtn.textContent.includes('20000'),'кнопка продажи Cullinan видна: '+(sellBtn?sellBtn.textContent:'нет кнопки'));
+  const cashM2=cash();
+  if(sellBtn)sellBtn.dispatchEvent(new w.Event('click',{bubbles:true}));
+  await step(30);
+  ok(!G.owned.cullinan&&cash()-cashM2===20000,'Cullinan продан за $20 000 (50% цены)');
+  ok(G.equipped.vehicle==='default'&&carNow().type==='default','после продажи выбран обычный транспорт');
+  // --- Сохранение: белый список загрузки знает новые машины ---
+  const accM2=JSON.parse(w.localStorage.getItem('vco_accounts_v1'));
+  ok(accM2[idM].owned.gclass===true&&accM2[idM].owned.cullinan===false,'сохранение: owned.gclass=true, cullinan=false после продажи');
+  accM2[idM].equipped.vehicle='gclass';accM2[idM].car.type='gclass';
+  w.localStorage.setItem('vco_accounts_v1',JSON.stringify(accM2));w.loadPlayerData(idM);await step(60);
+  ok(G.equipped.vehicle==='gclass'&&carNow().type==='gclass','загрузка: Гелик из сейва восстанавливается как транспорт');
+  // --- Новая экономика: тексты не врут ---
+  const srcM=w.document.documentElement.outerHTML;
+  ok(srcM.includes('jobEarnings=300'),'экономика: работа платит от $300');
+  ok(srcM.includes('money+=10000')&&srcM.includes('+$10 000! Теперь'),'экономика: банкомат $10 000 в коде и в тексте');
+  ok(!srcM.includes('+$15 000'),'экономика: старого +$15 000 нигде не осталось');
+  ok(srcM.includes("бонус за скорость +$300"),'экономика: текст бонуса за скорость совпадает ($300)');
+  ok(srcM.includes("level*300")&&!srcM.includes("level*250"),'экономика: левел-ап платит level*300 и текст совпадает');
+  ok(srcM.includes('atmCooldownUntil=Date.now()+1200000'),'экономика: кулдаун банкомата 20 минут');
+
   console.log('\n== ОТЧЁТ ==');
   const loaded=infolog.filter(l=>l.includes('Модель успешно загружена')).length;
   const loadErr=infolog.filter(l=>l.includes('Ошибка загрузки')).length;
