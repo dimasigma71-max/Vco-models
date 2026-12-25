@@ -99,7 +99,7 @@ const scripts=[...w.document.querySelectorAll('script')].filter(s=>!s.src).map(s
 console.log('inline scripts:',scripts.length);
 for(const s of scripts){
   // доступ к закрытым переменным игры — только в тесте
-  const code=s.replace('  gameReady=true;\n','  gameReady=true;\n  Object.assign(window.__vcoTest,{player,playerModel,owned,equipped,cheats,hp:()=>playerHealth});\n');
+  const code=s.replace('  gameReady=true;\n','  gameReady=true;\n  Object.assign(window.__vcoTest,{player,playerModel,owned,equipped,cheats,keys,csa:()=>carSteerAngle,hp:()=>playerHealth});\n');
   try{new Function(code)()}catch(e){errors.push('SCRIPT THROW: '+e.stack);console.error('SCRIPT THROW',e)}
 }
 
@@ -295,20 +295,21 @@ const ok=(c,l)=>{if(c){pass++;console.log('  ✓',l)}else{fail++;console.log('  
   if(!w.__vcoTest.inCar()&&typeof w.tryEnterCar==='function'){w.__vcoTest.tp();w.tryEnterCar()}
   await step(20);
   ok(w.__vcoTest.inCar()===true,'игрок сел в машину');
+  const carTpL=w.__vcoTest.car();carTpL.group.position.set(0,0,0);carTpL.group.rotation.y=0; // на перекрёсток: иначе машина упирается в здание и скорость гаснет
   w.__vcoTest.setCarSpeed(18);
   const yaw0=w.__vcoTest.carYaw();
-  const bl=w.document.getElementById('btnSteerLeft');
-  ptr(bl,'pointerdown');
-  await step(25);
-  ptr(bl,'pointerup');
+  key('KeyA',true);
+  await step(450); // в jsdom кадры короткие — держим руль дольше, чтобы накопился угол
+  key('KeyA',false);
   w.__vcoTest.setCarSpeed(18);
   const yaw1=w.__vcoTest.carYaw();
   ok(yaw1>yaw0+0.02,'ВЛЕВО: машина поворачивает влево (yaw '+yaw0.toFixed(2)+' -> '+yaw1.toFixed(2)+')');
+  const carTpR=w.__vcoTest.car();carTpR.group.position.set(0,0,0);carTpR.group.rotation.y=0;
+  w.__vcoTest.setCarSpeed(18);
   const yaw2=w.__vcoTest.carYaw();
-  const br=w.document.getElementById('btnSteerRight');
-  ptr(br,'pointerdown');
-  await step(25);
-  ptr(br,'pointerup');
+  key('KeyD',true);
+  await step(450);
+  key('KeyD',false);
   const yaw3=w.__vcoTest.carYaw();
   ok(yaw3<yaw2-0.02,'ВПРАВО: машина поворачивает вправо (yaw '+yaw2.toFixed(2)+' -> '+yaw3.toFixed(2)+')');
 
@@ -352,8 +353,9 @@ const ok=(c,l)=>{if(c){pass++;console.log('  ✓',l)}else{fail++;console.log('  
   ok(!!carNow().group.userData.wheelMixer,'Гелик: AnimationMixer wheel_spin подключён');
   ok((carNow().group.userData.wheelRadius||0)>0.25,'Гелик: радиус колеса определён ('+(carNow().group.userData.wheelRadius||0).toFixed(2)+')');
   ok((carNow().group.userData.steerNodes||[]).length===2,'Гелик: steer-узлы руля найдены (2)');
-  {const bb=new THREE.Box3().setFromObject(carNow().group);const sz=bb.getSize(new THREE.Vector3());
-   ok(sz.z>5&&sz.z<7.5&&sz.y>1.5&&sz.y<2.8,'Гелик: размер после fit '+sz.x.toFixed(1)+'x'+sz.y.toFixed(1)+'x'+sz.z.toFixed(1));}
+  {const gRot=carNow().group.rotation.y;carNow().group.rotation.y=0;carNow().group.updateMatrixWorld(true);
+   const bb=new THREE.Box3().setFromObject(carNow().group);const sz=bb.getSize(new THREE.Vector3());carNow().group.rotation.y=gRot;
+   ok(sz.z>4.4&&sz.z<5.4&&sz.x>2.0&&sz.x<2.6&&sz.y>1.7&&sz.y<2.3,'Гелик: размер после fit '+sz.x.toFixed(1)+'x'+sz.y.toFixed(1)+'x'+sz.z.toFixed(1));}
   // --- Гелик: езда, колёса крутятся, руль поворачивается ---
   w.startGame();await step(180);
   w.__vcoTest.tp();w.tryEnterCar();await step(10);
@@ -404,6 +406,63 @@ const ok=(c,l)=>{if(c){pass++;console.log('  ✓',l)}else{fail++;console.log('  
   ok(srcM.includes("бонус за скорость +$300"),'экономика: текст бонуса за скорость совпадает ($300)');
   ok(srcM.includes("level*300")&&!srcM.includes("level*250"),'экономика: левел-ап платит level*300 и текст совпадает');
   ok(srcM.includes('atmCooldownUntil=Date.now()+1200000'),'экономика: кулдаун банкомата 20 минут');
+
+
+  // ===== N. Багфиксы 1.4: UI, физика, столкновения =====
+  console.log('== N. багфиксы 1.4 (чат, карточка, кнопка, гонка, дороги, руль, столкновение) ==');
+  const srcN=w.document.documentElement.outerHTML;
+  ok(w.document.getElementById('chatBar')===null&&!srcN.includes('chatLine')&&!srcN.includes('Кто видел золотую Lambo'),'чат «Мир» удалён полностью (HTML, JS и сообщения)');
+  const enterBtn=w.document.getElementById('btnEnterCar');
+  ok(enterBtn&&enterBtn.textContent.trim()==='🚗'&&!srcN.includes('>Сесть в машину</button>'),'кнопка посадки — круглая с иконкой, без текста');
+  ok(srcN.includes('#btnEnterCar{position:fixed;right:20px;bottom:232px;width:56px;height:56px'),'кнопка посадки: круг 56px, не налезает на «перезарядку»');
+  ok(srcN.includes('#btnRace{position:fixed;right:12px;top:102px')&&!srcN.includes('bottom:190px'),'кнопка гонки маленькая сбоку (справа сверху), не по центру');
+  ok(srcN.includes('m.position.set(x,-0.02,z)')&&srcN.includes('0.045,car.position.z-fz*1.75'),'дороги опущены: колёса и ступни не тонут в асфальте');
+  ok(srcN.includes('gclass:[2.3,2.05,4.9]')&&srcN.includes('cullinan:[2.3,1.95,5.45]')&&!srcN.includes('new THREE.Vector3(2.85,2.35,6.5)'),'машины уменьшены до реалистичных размеров по типам');
+  // карточка игрока: в игре скрыта, в главном меню видна
+  w.startGame();await step(200);
+  ok(vis('gameControls'),'в игре после старта');
+  ok(w.document.getElementById('userDisplay').classList.contains('hidden'),'карточки игрока в мире НЕТ (только главное меню)');
+  w.showMenu();await step(10);
+  ok(!w.document.getElementById('userDisplay').classList.contains('hidden'),'карточка игрока видна в главном меню');
+  w.startGame();await step(200);
+  ok(w.document.getElementById('userDisplay').classList.contains('hidden'),'карточка снова скрыта после входа в игру');
+  // руль стал легче + нос при торможении идёт вниз
+  if(w.__vcoTest.inCar()){w.exitCar();await step(15)}
+  w.__vcoTest.tp();w.tryEnterCar();await step(10);
+  ok(w.__vcoTest.inCar()===true,'игрок сел в машину (секция N)');
+  const carTpN=w.__vcoTest.car();carTpN.group.position.set(0,0,0);carTpN.group.rotation.y=0;
+  w.__vcoTest.setCarSpeed(18);
+  const yawN0=w.__vcoTest.carYaw();
+  key('KeyA',true);await step(450);key('KeyA',false);
+  w.__vcoTest.setCarSpeed(18);
+  const yawN1=w.__vcoTest.carYaw();
+  ok(yawN1>yawN0+0.15,'руль лёгкий: поворот влево на 18 м/с за 0.5с = '+(yawN1-yawN0).toFixed(2)+' рад');
+  w.__vcoTest.setCarSpeed(20);
+  key('KeyS',true);
+  let pitchBrake=0;
+  for(let i=0;i<40;i++){await step(10);pitchBrake=Math.max(pitchBrake,w.__vcoTest.car().group.rotation.x)}
+  key('KeyS',false);
+  ok(pitchBrake>0.02,'торможение: нос машины идёт ВНИЗ (max rotation.x='+pitchBrake.toFixed(3)+')');
+  w.__vcoTest.setCarSpeed(3);
+  key('KeyW',true);await step(20);key('KeyW',false);
+  const pitchGas=w.__vcoTest.car().group.rotation.x;
+  ok(pitchGas<0.002,'разгон: нос НЕ задирается вниз, слегка приподнят (rotation.x='+pitchGas.toFixed(3)+')');
+  // голова из крыши: магазин во время поездки не должен возвращать аватар
+  w.showShop();await step(8);
+  w.document.getElementById('btnShopBack').dispatchEvent(new w.Event('click',{bubbles:true}));
+  await step(15);
+  ok(w.__vcoTest.inCar()===true&&G.playerModel.group.visible===false,'голова из крыши: после магазина в машине аватар скрыт');
+  w.exitCar();await step(10);
+  ok(G.playerModel.group.visible===true,'после выхода из машины аватар виден снова');
+  // столкновение: игрок не проходит сквозь свою машину
+  const carN=w.__vcoTest.car(),cgN=carN.group;
+  G.player.position.set(cgN.position.x,0,cgN.position.z);
+  await step(12);
+  const ddx=G.player.position.x-cgN.position.x,ddz=G.player.position.z-cgN.position.z;
+  const cn=Math.cos(cgN.rotation.y),sn=Math.sin(cgN.rotation.y);
+  const lxN=ddx*cn-ddz*sn,lzN=ddx*sn+ddz*cn;
+  ok(Math.abs(lxN)>=1.5||Math.abs(lzN)>=2.8,'столкновение: игрок вытолкнут из машины (local x='+lxN.toFixed(2)+', z='+lzN.toFixed(2)+')');
+  ok(Math.hypot(ddx,ddz)>0.5,'столкновение: игрок не в центре машины');
 
   console.log('\n== ОТЧЁТ ==');
   const loaded=infolog.filter(l=>l.includes('Модель успешно загружена')).length;
