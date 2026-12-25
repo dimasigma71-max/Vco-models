@@ -355,7 +355,7 @@ const ok=(c,l)=>{if(c){pass++;console.log('  ✓',l)}else{fail++;console.log('  
   ok((carNow().group.userData.steerNodes||[]).length===2,'Гелик: steer-узлы руля найдены (2)');
   {const gRot=carNow().group.rotation.y;carNow().group.rotation.y=0;carNow().group.updateMatrixWorld(true);
    const bb=new THREE.Box3().setFromObject(carNow().group);const sz=bb.getSize(new THREE.Vector3());carNow().group.rotation.y=gRot;
-   ok(sz.z>4.4&&sz.z<5.4&&sz.x>2.0&&sz.x<2.6&&sz.y>1.7&&sz.y<2.3,'Гелик: размер после fit '+sz.x.toFixed(1)+'x'+sz.y.toFixed(1)+'x'+sz.z.toFixed(1));}
+   ok(sz.z>6.5&&sz.z<7.3&&sz.x>2.9&&sz.x<3.5&&sz.y>2.6&&sz.y<3.0,'Гелик: финальный размер 6.92x3.23x2.83, замер '+sz.x.toFixed(1)+'x'+sz.y.toFixed(1)+'x'+sz.z.toFixed(1));}
   // --- Гелик: езда, колёса крутятся, руль поворачивается ---
   w.startGame();await step(180);
   w.__vcoTest.tp();w.tryEnterCar();await step(10);
@@ -417,7 +417,7 @@ const ok=(c,l)=>{if(c){pass++;console.log('  ✓',l)}else{fail++;console.log('  
   ok(srcN.includes('#btnEnterCar{position:fixed;right:20px;bottom:232px;width:56px;height:56px'),'кнопка посадки: круг 56px, не налезает на «перезарядку»');
   ok(srcN.includes('#btnRace{position:fixed;right:12px;top:102px')&&!srcN.includes('bottom:190px'),'кнопка гонки маленькая сбоку (справа сверху), не по центру');
   ok(srcN.includes('m.position.set(x,-0.02,z)')&&srcN.includes('0.045,car.position.z-fz*1.75'),'дороги опущены: колёса и ступни не тонут в асфальте');
-  ok(srcN.includes('gclass:[2.3,2.05,4.9]')&&srcN.includes('cullinan:[2.3,1.95,5.45]')&&!srcN.includes('new THREE.Vector3(2.85,2.35,6.5)'),'машины уменьшены до реалистичных размеров по типам');
+  ok(srcN.includes('gclass:[3.23,2.83,6.92]')&&srcN.includes('cullinan:[3.12,2.69,7.64]')&&srcN.includes('pickup:[3.42,2.74,8.57]')&&srcN.includes('lambo:[3.28,1.76,6.47]')&&!srcN.includes('new THREE.Vector3(2.85,2.35,6.5)'),'финальные размеры машин по настоящим метрам x10/7');
   // карточка игрока: в игре скрыта, в главном меню видна
   w.startGame();await step(200);
   ok(vis('gameControls'),'в игре после старта');
@@ -461,7 +461,7 @@ const ok=(c,l)=>{if(c){pass++;console.log('  ✓',l)}else{fail++;console.log('  
   const ddx=G.player.position.x-cgN.position.x,ddz=G.player.position.z-cgN.position.z;
   const cn=Math.cos(cgN.rotation.y),sn=Math.sin(cgN.rotation.y);
   const lxN=ddx*cn-ddz*sn,lzN=ddx*sn+ddz*cn;
-  ok(Math.abs(lxN)>=1.5||Math.abs(lzN)>=2.8,'столкновение: игрок вытолкнут из машины (local x='+lxN.toFixed(2)+', z='+lzN.toFixed(2)+')');
+  ok(Math.abs(lxN)>=1.9||Math.abs(lzN)>=3.8,'столкновение: игрок вытолкнут из машины (local x='+lxN.toFixed(2)+', z='+lzN.toFixed(2)+')');
   ok(Math.hypot(ddx,ddz)>0.5,'столкновение: игрок не в центре машины');
 
   console.log('\n== ОТЧЁТ ==');
