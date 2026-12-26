@@ -99,7 +99,7 @@ const scripts=[...w.document.querySelectorAll('script')].filter(s=>!s.src).map(s
 console.log('inline scripts:',scripts.length);
 for(const s of scripts){
   // доступ к закрытым переменным игры — только в тесте
-  const code=s.replace('  gameReady=true;\n','  gameReady=true;\n  Object.assign(window.__vcoTest,{player,playerModel,owned,equipped,cheats,keys,csa:()=>carSteerAngle,hp:()=>playerHealth});\n');
+  const code=s.replace('  gameReady=true;\n','  gameReady=true;\n  Object.assign(window.__vcoTest,{player,playerModel,owned,equipped,cheats,keys,buildings,joyVec,climbS:()=>climb,csa:()=>carSteerAngle,hp:()=>playerHealth});\n');
   try{new Function(code)()}catch(e){errors.push('SCRIPT THROW: '+e.stack);console.error('SCRIPT THROW',e)}
 }
 
@@ -528,6 +528,35 @@ const ok=(c,l)=>{if(c){pass++;console.log('  ✓',l)}else{fail++;console.log('  
    ok(!menuEl.classList.contains('hidden'),'меню оружия: открывается даже на бегу (W зажата)');
    key('KeyW',false);
    ammoEl.dispatchEvent(new w.MouseEvent('click',{bubbles:true}));await step(3);}
+
+  // --- Секция R: подъём на препятствия (1.11) ---
+  console.log('\n== R: Подъём на препятствия ==');
+  w.startGame();await step(120);
+  if(w.__vcoTest.inCar()){w.exitCar();await step(10)}
+  w.__vcoTest.setCamYaw(Math.PI); // W = к -Z
+  key('KeyW',false);key('Space',false);await step(25);
+  const holdW=async n=>{for(let done=0;done<n;done+=5){key('KeyW',true);await step(Math.min(5,n-done))}key('KeyW',false)};
+  // ящик по пояс (-38,-10, верх 1.1): идём с юга
+  G.player.position.set(-38,0,-7.8);
+  let boxMaxY=0;
+  {let done=0;while(done<70){key('KeyW',true);await step(5);done+=5;boxMaxY=Math.max(boxMaxY,G.player.position.y)}key('KeyW',false)}
+  await step(45);
+  ok(boxMaxY>0.9&&boxMaxY<1.3&&Math.abs(G.player.position.x+38)<1.6,'подъём: игрок залез на ящик по пояс (maxY='+boxMaxY.toFixed(2)+', y='+G.player.position.y.toFixed(2)+', x='+G.player.position.x.toFixed(1)+')');
+  await holdW(120);await step(30);
+  ok(G.player.position.y<0.3,'подъём: сошёл с ящика на землю (y='+G.player.position.y.toFixed(2)+')');
+  // забор (-14,-30, верх 1.55): перепрыгнуть с юга на север
+  key('KeyW',false);await step(25);
+  G.player.position.set(-14,0,-26.3);
+  await holdW(80);
+  ok(G.player.position.z<-30.9&&G.player.position.y<0.3,'забор: игрок перепрыгнул через забор и приземлился (z='+G.player.position.z.toFixed(1)+', y='+G.player.position.y.toFixed(2)+')');
+  // крыша гаража (-80,-80, верх 5.22): прыжок к стене и подъём
+  key('KeyW',false);await step(25);
+  G.player.position.set(-80,0,-72.3);
+  key('KeyW',true);await step(8);
+  key('Space',true);key('Space',false);
+  for(let done=0;done<160;done+=5){key('KeyW',true);await step(5)}
+  key('KeyW',false);
+  ok(G.player.position.y>4.8,'крыша гаража: игрок запрыгнул, зацепился и залез на крышу (y='+G.player.position.y.toFixed(2)+')');
 
   console.log('\n== ОТЧЁТ ==');
   const loaded=infolog.filter(l=>l.includes('Модель успешно загружена')).length;

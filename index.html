@@ -1099,7 +1099,7 @@ function initApp(){
     const body=makeBox(w,h,d,new THREE.MeshStandardMaterial({map:tex.clone(),roughness:0.7}));body.material.map.repeat.set(w/6,h/6);body.material.map.needsUpdate=true;body.position.y=0.4+h/2;g.add(body);solidMeshes.push(body);
     if(isBC){const roof=makeBox(w+0.4,0.6,d+0.4,new THREE.MeshStandardMaterial({color:0x2a4a6a}));roof.position.y=0.4+h+0.3;g.add(roof)}
     else{const roof=new THREE.Mesh(new THREE.ConeGeometry(Math.max(w,d)*0.75,3.5,4),new THREE.MeshStandardMaterial({color:roofColor,roughness:0.8}));roof.position.y=0.4+h+1.75;roof.rotation.y=Math.PI/4;roof.castShadow=true;g.add(roof)}
-    g.position.set(x,0,z);scene.add(g);buildings.push({x,z,w:w+0.6,d:d+0.6,h:h+3.2});
+    g.position.set(x,0,z);scene.add(g);buildings.push({x,z,w:w+0.6,d:d+0.6,h:h+3.2,top:isBC?h+1.0:0});
   }
   addBuilding(25,55,20,16,10,policeTex,0x1a2a4a,true);
   addBuilding(-30,-30,22,16,18,panelTex,0x2a4a6a,true);
@@ -1119,12 +1119,33 @@ function initApp(){
   garageDoor.position.set(0,1.9,5.06);escapeGarage.add(garageDoor);
   const garageRoof=makeBox(10.5,.25,10.5,new THREE.MeshStandardMaterial({color:0x343b46}));garageRoof.position.y=5.1;escapeGarage.add(garageRoof);
   escapeGarage.position.set(-80,0,-80);scene.add(escapeGarage);
-  buildings.push({x:-80,z:-80,w:10.6,d:10.6});
+  buildings.push({x:-80,z:-80,w:10.6,d:10.6,top:5.22});
   const coverMat=new THREE.MeshStandardMaterial({color:0x9a8061,roughness:.95});
   [[-73,-73],[-87,-73],[-73,-87],[-87,-87]].forEach(([bx,bz])=>{
     const crate=makeBox(2,2,2,coverMat);crate.position.set(bx,1,bz);scene.add(crate);
-    buildings.push({x:bx,z:bz,w:2.2,d:2.2});
+    buildings.push({x:bx,z:bz,w:2.2,d:2.2,top:2});
   });
+  // Низкие ящики (по пояс) и заборы — для подъёма и прыжка через забор (1.11)
+  const climbCrateMat=new THREE.MeshStandardMaterial({color:0xa07c4f,roughness:.9});
+  const climbCrateEdge=new THREE.MeshStandardMaterial({color:0x6e5433,roughness:.9});
+  [[-38,-10],[-13,18],[18,-38],[40,32]].forEach(([cx,cz])=>{
+    const cg2=new THREE.Group();
+    const cb=makeBox(1.15,1.05,1.15,climbCrateMat);cb.position.y=0.525;cg2.add(cb);
+    const ct=makeBox(1.25,0.09,1.25,climbCrateEdge);ct.position.y=1.06;cg2.add(ct);
+    cg2.position.set(cx,0,cz);scene.add(cg2);
+    buildings.push({x:cx,z:cz,w:1.3,d:1.3,top:1.1});
+  });
+  function addFence(x,z,len,alongX){
+    const fg=new THREE.Group();const fm=new THREE.MeshStandardMaterial({color:0x7d6242,roughness:.92});
+    const n=Math.max(3,Math.round(len/0.55));
+    for(let i=0;i<n;i++){const p=makeBox(alongX?0.34:0.08,1.55,alongX?0.08:0.34,fm);const off=-len/2+(i+0.5)*(len/n);p.position.set(alongX?off:0,0.78,alongX?0:off);fg.add(p)}
+    for(const ry of [0.45,1.3]){const r=makeBox(alongX?len:0.07,0.14,alongX?0.07:len,fm);r.position.y=ry;fg.add(r)}
+    fg.position.set(x,0,z);scene.add(fg);
+    buildings.push(alongX?{x,z,w:len+0.2,d:0.34,top:1.55,vault:true}:{x,z,w:0.34,d:len+0.2,top:1.55,vault:true});
+  }
+  addFence(-14,-30,6,true);
+  addFence(34,8,6,false);
+  addFence(-40,26,5,true);
   /* Генерация домов в кварталах (детерминированный ГСЧ). */
   const houseRng=(()=>{let s=20231224;return()=>{s=(s*1664525+1013904223)>>>0;return s/4294967296}})();
   const stuccoTex=makeTex(256,256,(x,w,h)=>{x.fillStyle='#e8d9b8';x.fillRect(0,0,w,h);x.fillStyle='#7a5c3a';for(let r=1;r<8;r++)for(let c=0;c<6;c++)x.fillRect(c*42+12,r*30,30,22);x.strokeStyle='#c7b391';x.lineWidth=4;x.strokeRect(0,0,w,h)},2,2);
@@ -1614,6 +1635,61 @@ function createCharAnimator(model,worldScale){
       touch(l.foot);l.leg.getWorldQuaternion(_p);l.foot.quaternion.copy(_p.invert().multiply(l.Q));l.foot.updateMatrixWorld(true);
     }
   };
+  // Подъём/прыжок через препятствие: руки/ноги в мировые направления по фазам (1.11)
+  const climbLayer=(cl)=>{
+    const hips=nodes.Hips;if(!hips)return;
+    const ph=Math.max(0,Math.min(1,cl.phase||0));
+    const yaw=an.yaw||0;
+    const F=new THREE.Vector3(Math.sin(yaw),0,Math.cos(yaw)),U=new THREE.Vector3(0,1,0);
+    const seg=(a,b)=>{const u=Math.max(0,Math.min(1,(ph-a)/Math.max(0.001,b-a)));return u*u*(3-2*u)};
+    const mix2=(p,q,w)=>[p[0]+(q[0]-p[0])*w,p[1]+(q[1]-p[1])*w];
+    const applyD=(bone,child,w)=>{
+      if(!bone||!child)return;
+      bone.getWorldPosition(_H);child.getWorldPosition(_K);
+      const cur=_a.subVectors(_K,_H);if(cur.lengthSq()<1e-8)return;
+      swingWorld(bone,cur.clone(),F.clone().multiplyScalar(w[0]).addScaledVector(U,w[1]).normalize());
+    };
+    const armSide=[0.06,-0.98];
+    let armL=armSide,armR=armSide,thighL=[0,-1],thighR=[0,-1],shinL=[0.08,-1],shinR=[0.08,-1],spine=0,hipDrop=0,headUp=0;
+    if(cl.type==='box'){
+      const g=seg(0.16,0.4),st=seg(0.42,0.7),up=seg(0.7,0.95);
+      armL=armR=mix2(mix2([-0.3,-0.9],[0.78,0.6],g),armSide,up);
+      thighL=mix2(mix2([0.12,-0.95],[0.95,-0.02],st),[0.05,-1],up);
+      shinL=mix2(mix2([0.08,-1],[-0.35,-0.9],st),[0.05,-1],up);
+      thighR=mix2(mix2([0,-1],[-0.38,-0.82],g),[0,-1],up);
+      spine=0.3*g*(1-up);hipDrop=0.15*Math.sin(Math.PI*Math.min(1,ph*1.35))*(1-up*0.5);headUp=0.15*g*(1-up);
+    }else if(cl.type==='vault'){
+      const plant=seg(0.2,0.45),over=seg(0.45,0.75),land=seg(0.75,0.97);
+      armL=armR=mix2(mix2([0.5,-0.72],[0.45,-0.88],plant),[-0.35,-0.8],over);
+      armL=mix2(armL,armSide,land);armR=mix2(armR,armSide,land);
+      thighL=mix2(mix2([0.5,-0.6],[0.95,0.3],plant),[0.45,-0.8],over);thighL=mix2(thighL,[0.12,-1],land);
+      thighR=mix2(mix2([0.5,-0.6],[0.88,0.28],plant),[0.4,-0.8],over);thighR=mix2(thighR,[0.08,-1],land);
+      shinL=mix2(mix2([0.25,-0.9],[0.55,-0.7],over),[0.08,-1],land);
+      shinR=mix2(mix2([0.25,-0.9],[0.5,-0.7],over),[0.08,-1],land);
+      spine=0.36*plant*(1-land*0.7);hipDrop=0.08*plant;
+    }else{
+      const grab=seg(0.04,0.3),pull=seg(0.48,0.78),stand=seg(0.8,1);
+      armL=armR=mix2(mix2([0.2,-0.92],[0.34,0.94],grab),[0.95,0.16],pull);
+      armL=mix2(armL,armSide,stand);armR=mix2(armR,armSide,stand);
+      thighL=mix2(mix2([0.28,-0.72],[0.22,-0.92],grab),[0.92,0.02],pull);thighL=mix2(thighL,[0.05,-1],stand);
+      shinL=mix2(mix2([0.12,-0.95],[0.18,-0.92],grab),[-0.3,-0.9],pull);shinL=mix2(shinL,[0.05,-1],stand);
+      thighR=mix2([0.12,-0.96],[-0.18,-0.9],pull);thighR=mix2(thighR,[0,-1],stand);
+      spine=0.32*pull*(1-stand)+0.06*grab;hipDrop=0.13*pull*(1-stand);headUp=0.26*(1-stand);
+    }
+    const foreL=mix2(armL,[0.25,-0.92],0.35),foreR=mix2(armR,[0.25,-0.92],0.35);
+    if(spine){turnLocal(nodes.Spine,AX_X,spine);turnLocal(nodes.Spine1,AX_X,spine*0.5)}
+    if(headUp)turnLocal(nodes.Head,AX_X,-headUp);
+    if(hipDrop){touch(hips);hips.position.y-=hipDrop}
+    model.updateWorldMatrix(true,true);
+    applyD(nodes.LeftArm,nodes.LeftForeArm||nodes.LeftHand,armL);
+    applyD(nodes.RightArm,nodes.RightForeArm||nodes.RightHand,armR);
+    applyD(nodes.LeftForeArm,nodes.LeftHand,foreL);
+    applyD(nodes.RightForeArm,nodes.RightHand,foreR);
+    applyD(legs[0].up,legs[0].leg,thighL);
+    applyD(legs[0].leg,legs[0].foot,shinL);
+    applyD(legs[1].up,legs[1].leg,thighR);
+    applyD(legs[1].leg,legs[1].foot,shinR);
+  };
   // Руки вместе с автоматом (он висит на груди, а не в кисти) опускаются вокруг линии плеч.
   const lowerRifle=a=>{
     const wp=nodes.Weapon,la=nodes.LeftArm,ra=nodes.RightArm,ch=nodes.Spine2;if(!wp||!la||!ra||!ch)return;
@@ -1708,6 +1784,7 @@ function createCharAnimator(model,worldScale){
       restore();mixer.update(0);
       an.wCrouch=damp(an.wCrouch,s.crouch&&onGround&&!s.dead?1:0,10,dt);
       if(an.wCrouch>0.01)crouchLayer(an.wCrouch);
+      if(s.climb)climbLayer(s.climb);
       an.look=damp(an.look,s.dead||s.aimDir?0:Math.max(-0.75,Math.min(0.75,s.look||0)),7,dt);
       if(Math.abs(an.look)>0.01){turnLocal(nodes.Neck,AX_Y,an.look*0.35);turnLocal(nodes.Head,AX_Y,an.look*0.5)}
       /* --- прицеливание: доворачиваем грудь, чтобы ствол смотрел в прицел --- */
@@ -2059,7 +2136,7 @@ function createCharAnimator(model,worldScale){
   const signSprite=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(signCanvas)}));signSprite.scale.set(3,0.75,1);signSprite.position.set(-30,3.2,-18);scene.add(signSprite);
 
   let shopReturnToMap=false,shopReturnToGame=false;
-  let joyVec={x:0,y:0},joyPointer=null,camYaw=0,camZoom=1,camLookY=null,lookPointer=null,lastPointerX=0,carInput={gas:false,back:false,left:false,right:false},keys={},carSpeed=0,carSteerAngle=0,carRoll=0,carPitch=0,carBounceY=0,playerVelocity=new THREE.Vector3(),velY=0,onGround=true,jumpState=0,punchTimer=0,punchCooldown=0,weaponCooldown=0,aimTimer=0,walkTime=0,walkAmount=0,loadProgress=0,stillTime=0,crouching=false,deathAnimT=0,xp=0,level=1,bestRaceMs=0,eggsClaimed=[],driftScore=0,mapOpen=false,settingsReturn='menu',weaponMenuOpen=false,shootFlashTimer=0,muzzleFlash=null,isFiring=false,tracers=[],recoilPitch=0,playerHealth=100,wantedLevel=0,wantedTimer=0,arrestProgress=0,isArrested=false,carCalling=false,carCallTimer=0,jobMarker=null,jobStage=null,jobPassenger=null;
+  let joyVec={x:0,y:0},joyPointer=null,camYaw=0,camZoom=1,climbCD=0,landAbsorb=0,camLookY=null,lookPointer=null,lastPointerX=0,carInput={gas:false,back:false,left:false,right:false},keys={},carSpeed=0,carSteerAngle=0,carRoll=0,carPitch=0,carBounceY=0,playerVelocity=new THREE.Vector3(),velY=0,onGround=true,jumpState=0,punchTimer=0,punchCooldown=0,weaponCooldown=0,aimTimer=0,walkTime=0,walkAmount=0,loadProgress=0,stillTime=0,crouching=false,deathAnimT=0,xp=0,level=1,bestRaceMs=0,eggsClaimed=[],driftScore=0,mapOpen=false,settingsReturn='menu',weaponMenuOpen=false,shootFlashTimer=0,muzzleFlash=null,isFiring=false,tracers=[],recoilPitch=0,playerHealth=100,wantedLevel=0,wantedTimer=0,arrestProgress=0,isArrested=false,carCalling=false,carCallTimer=0,jobMarker=null,jobStage=null,jobPassenger=null;
   let spreadHeat=0,recoilYaw=0,recoilRoll=0,flashSprite=null,decals=[];
   let jobKind='taxi',jobTimer=0,jobLegDist=0;
   let inCar=false; // состояние посадки в автомобиль
@@ -2123,7 +2200,7 @@ function playSound(n){
 }
   let loadingMode='game',adminTab='money',cheats={godMode:false,superSpeed:false,invisibility:false},policeUnits=[];
   function lerpAngle(a,b,t){let d=b-a;while(d>Math.PI)d-=Math.PI*2;while(d<-Math.PI)d+=Math.PI*2;return a+d*t}
-  function resolveCollision(pos,r){for(const b of buildings){const minX=b.x-b.w/2-r,maxX=b.x+b.w/2+r,minZ=b.z-b.d/2-r,maxZ=b.z+b.d/2+r;if(pos.x>minX&&pos.x<maxX&&pos.z>minZ&&pos.z<maxZ){const dx1=pos.x-minX,dx2=maxX-pos.x,dz1=pos.z-minZ,dz2=maxZ-pos.z;const m=Math.min(dx1,dx2,dz1,dz2);if(m===dx1)pos.x=minX;else if(m===dx2)pos.x=maxX;else if(m===dz1)pos.z=minZ;else pos.z=maxZ}}}
+  function resolveCollision(pos,r){for(const b of buildings){if(b.top>0&&pos.y>=b.top-0.02)continue;const minX=b.x-b.w/2-r,maxX=b.x+b.w/2+r,minZ=b.z-b.d/2-r,maxZ=b.z+b.d/2+r;if(pos.x>minX&&pos.x<maxX&&pos.z>minZ&&pos.z<maxZ){const dx1=pos.x-minX,dx2=maxX-pos.x,dz1=pos.z-minZ,dz2=maxZ-pos.z;const m=Math.min(dx1,dx2,dz1,dz2);if(m===dx1)pos.x=minX;else if(m===dx2)pos.x=maxX;else if(m===dz1)pos.z=minZ;else pos.z=maxZ}}}
   // Игрок пешком не проходит сквозь машины: выталкиваем его из габарита авто (половины — CAR_HALF под новые размеры).
   const CAR_HALF={default:[1.12,2.47],police:[0.97,2.6],gclass:[1.40,2.99],cullinan:[1.43,3.49]}; // половины габаритов carSize
   function collidePlayerWithCars(){
@@ -2569,10 +2646,82 @@ for(let i=tracers.length-1;i>=0;i--){const tr=tracers[i];tr.life-=dt;tr.mesh.mat
   window.exitCar=function(){if(!inCar||!carData||!carData.group)return;const ex=carData;inCar=false;playerModel.group.visible=true;const s=2.5,sx=Math.cos(carData.group.rotation.y)*s,sz=-Math.sin(carData.group.rotation.y)*s;player.position.set(carData.group.position.x+sx,0,carData.group.position.z+sz);playerVelocity.set(0,0,0);velY=0;onGround=true;resolveCollision(player.position,0.5);collidePlayerWithCars();carSpeed=0;for(const k in carInput)carInput[k]=false;if(ex!==personalCarData)carData=personalCarData;setFootControls(true);el('carControls').classList.add('hidden');el('btnEnterCar').classList.add('hidden');window.updateJob(0);window.savePlayerData()};
   window.callVehicle=function(){if(carCalling){showAlert('Машина уже в пути!');return}if(inCar){showAlert('Сначала выйдите из машины!');return}carCalling=true;carCallTimer=3;mapOpen=false;el('fullMap').classList.add('hidden');showAlert('Вызов транспорта... 3 сек.')};
   window.processCarCall=function(dt){if(gameState!==State.PLAYING||!carCalling)return;carCallTimer-=dt;if(carCallTimer<=0){carCalling=false;let closest=Infinity,bestX=player.position.x,bestZ=player.position.z;for(const rx of [-200,-150,-100,-50,0,50,100,150,200]){const d=Math.abs(player.position.x-rx);if(d<closest){closest=d;bestX=rx;bestZ=player.position.z}}for(const rz of [-200,-150,-100,-50,0,50,100,150,200]){const d=Math.abs(player.position.z-rz);if(d<closest){closest=d;bestX=player.position.x;bestZ=rz}}const spx=bestX+(Math.random()>0.5?3:-3),spz=bestZ+(Math.random()>0.5?3:-3);respawnPersonalCar(equipped.vehicle||'default',spx,spz,Math.random()*Math.PI*2);window.savePlayerData();showAlert('Транспорт доставлен!')}};
-  window.updatePlayer=function(dt){if(gameState!==State.PLAYING)return;{const chEl=el('crosshair');chEl.style.display=(equipped.weapon&&!mapOpen&&!inCar)?'block':'none';if(chEl.style.display!=='none'){const mfac=Math.min(1,Math.hypot(playerVelocity.x,playerVelocity.z)/8);chEl.style.transform='translate(-50%,-50%) scale('+(1+spreadHeat*1.1+mfac*0.55).toFixed(3)+')'}}let ix=joyVec.x,iz=joyVec.y,kx=0,kz=0;if(keys['KeyW']||keys['ArrowUp'])kz+=1;if(keys['KeyS']||keys['ArrowDown'])kz-=1;if(keys['KeyA']||keys['ArrowLeft'])kx-=1;if(keys['KeyD']||keys['ArrowRight'])kx+=1;if(kx||kz){ix=kx;iz=kz}const mag=Math.min(1,Math.hypot(ix,iz));if(mag>0.1){const dx=Math.sin(camYaw),dz=Math.cos(camYaw),rx=-Math.cos(camYaw),rz=Math.sin(camYaw);let wx=dx*iz+rx*ix,wz=dz*iz+rz*ix;const wl=Math.hypot(wx,wz);if(wl>0.001){wx/=wl;wz/=wl}const sp=(cheats.superSpeed?14:7.0)*mag*(crouching?0.45:((keys['ShiftLeft']||keys['ShiftRight'])?1.55:1));const accelK=onGround?15:5.5;playerVelocity.x+=(wx*sp-playerVelocity.x)*(1-Math.exp(-accelK*dt));playerVelocity.z+=(wz*sp-playerVelocity.z)*(1-Math.exp(-accelK*dt));walkTime+=dt*(6.2+sp*1.55);walkAmount=Math.min(1,walkAmount+dt*8)}else{playerVelocity.x*=Math.exp(-15*dt);playerVelocity.z*=Math.exp(-15*dt);walkAmount=Math.max(0,walkAmount-dt*8)}const horizontalSpeed=Math.hypot(playerVelocity.x,playerVelocity.z);if(horizontalSpeed>0.22&&aimTimer<=0){const moveYaw=Math.atan2(playerVelocity.x,playerVelocity.z);player.rotation.y=lerpAngle(player.rotation.y,moveYaw,1-Math.exp(-18*dt))}if(isFiring&&equipped.weapon)window.doAttack();if(aimTimer>0){aimTimer-=dt;player.rotation.y=lerpAngle(player.rotation.y,camYaw,1-Math.exp(-25*dt))}player.position.x+=playerVelocity.x*dt;player.position.z+=playerVelocity.z*dt;velY-=25*dt;player.position.y+=velY*dt;if(player.position.y<=0){if(!onGround){recoilPitch-=Math.min(0.045,Math.max(0,-velY)*0.0055);if(-velY>13)playSound('boom')}player.position.y=0;velY=0;if(!onGround)jumpState=2;onGround=true}else onGround=false;player.position.x=Math.max(-235,Math.min(235,player.position.x));player.position.z=Math.max(-235,Math.min(235,player.position.z));resolveCollision(player.position,0.5);collidePlayerWithCars();const playerRig=playerModel.group.userData.playerRig;if(playerRig&&playerRig.anim){
+  function groundHeightAt(x,z,y){let g=0;for(const b of buildings){const top=b.top||0;if(top>g&&top<=y+0.25&&Math.abs(x-b.x)<b.w/2&&Math.abs(z-b.z)<b.d/2)g=top}return g}
+  function raySlab(px,pz,dx,dz,minX,maxX,minZ,maxZ){let t0=0,t1=1e9;if(Math.abs(dx)<1e-6){if(px<minX||px>maxX)return null}else{let a=(minX-px)/dx,c=(maxX-px)/dx;if(a>c){const t=a;a=c;c=t}t0=Math.max(t0,a);t1=Math.min(t1,c);if(t0>t1)return null}if(Math.abs(dz)<1e-6){if(pz<minZ||pz>maxZ)return null}else{let a=(minZ-pz)/dz,c=(maxZ-pz)/dz;if(a>c){const t=a;a=c;c=t}t0=Math.max(t0,a);t1=Math.min(t1,c);if(t0>t1)return null}return[t0,t1]}
+  function tryStartClimb(){
+    if(climbCD>0||climb.active||inCar||mapOpen||isArrested||aimTimer>0||crouching||playerHealth<=0)return false;
+    let ix=joyVec.x,iz=joyVec.y;
+    if(keys['KeyW']||keys['ArrowUp']||keys['KeyS']||keys['ArrowDown']||keys['KeyA']||keys['ArrowLeft']||keys['KeyD']||keys['ArrowRight']){ix=0;iz=0;if(keys['KeyW']||keys['ArrowUp'])iz+=1;if(keys['KeyS']||keys['ArrowDown'])iz-=1;if(keys['KeyA']||keys['ArrowLeft'])ix-=1;if(keys['KeyD']||keys['ArrowRight'])ix+=1}
+    if(Math.hypot(ix,iz)<0.25)return false;
+    const dx=Math.sin(camYaw),dz=Math.cos(camYaw),rx=-Math.cos(camYaw),rz=Math.sin(camYaw);
+    let wx=dx*iz+rx*ix,wz=dz*iz+rz*ix;const wl=Math.hypot(wx,wz);if(wl<0.001)return false;wx/=wl;wz/=wl;
+    const px=player.position.x,pz=player.position.z,feetY=player.position.y;
+    for(const b of buildings){
+      const top=b.top||0;if(top<=0)continue;
+      if(feetY>=top-0.05&&Math.abs(px-b.x)<b.w/2+0.4&&Math.abs(pz-b.z)<b.d/2+0.4)continue;
+      const dh=top-feetY;let type=null;
+      if(b.vault){if(onGround&&dh>1.1&&dh<2.15)type='vault'}
+      else if(onGround&&dh<=1.35)type='box';
+      else if(onGround&&dh<=3.05)type='mantle';
+      else if(!onGround&&velY>-3&&dh<=4.05)type='mantle';
+      if(!type)continue;
+      const dcx=b.x-px,dcz=b.z-pz,dcl=Math.hypot(dcx,dcz)||1;
+      if((wx*dcx+wz*dcz)/dcl<0.45)continue;
+      const hit=raySlab(px,pz,wx,wz,b.x-b.w/2-0.32,b.x+b.w/2+0.32,b.z-b.d/2-0.32,b.z+b.d/2+0.32);
+      if(!hit||hit[0]>0.85)continue;
+      const hitIn=raySlab(px,pz,wx,wz,b.x-b.w/2,b.x+b.w/2,b.z-b.d/2,b.z+b.d/2);
+      if(!hitIn)continue;
+      climb.active=true;climb.type=type;climb.t=0;
+      climb.sx=px;climb.sz=pz;climb.sy=feetY;climb.topY=top;climb.yaw=Math.atan2(wx,wz);
+      if(type==='vault'){
+        const ex=px+wx*(hitIn[1]+0.85),ez=pz+wz*(hitIn[1]+0.85);
+        climb.ex=ex;climb.ez=ez;climb.ey=groundHeightAt(ex,ez,feetY+0.6);climb.dur=0.62;
+      }else{
+        const tIn=Math.min(hitIn[1]-0.3,hitIn[0]+(type==='box'?0.55:0.8));
+        climb.ex=px+wx*tIn;climb.ez=pz+wz*tIn;climb.ey=top;
+        climb.hx=px+wx*(hit[0]+0.1);climb.hz=pz+wz*(hit[0]+0.1);
+        climb.hangY=Math.max(top-2.32,feetY+0.35);
+        climb.mx=px+wx*(hitIn[0]+0.12);climb.mz=pz+wz*(hitIn[0]+0.12);
+        climb.dur=type==='box'?0.55:0.95;
+      }
+      player.rotation.y=climb.yaw;playerVelocity.set(0,0,0);velY=0;
+      return true;
+    }
+    return false;
+  }
+  function stepClimb(dt){
+    if(!climb.active)return false;
+    climb.t+=dt/climb.dur;
+    const t=Math.max(0,Math.min(1,climb.t));
+    const sm=u=>{u=Math.max(0,Math.min(1,u));return u*u*(3-2*u)};
+    const lp=(a,b,u)=>a+(b-a)*u;
+    let x,y,z;
+    if(climb.type==='box'){
+      const u=sm((t-0.12)/0.88);
+      x=lp(climb.sx,climb.ex,u);z=lp(climb.sz,climb.ez,u);
+      y=lp(climb.sy,climb.ey,sm(t))+Math.sin(Math.PI*Math.min(1,t*1.7))*0.14;
+    }else if(climb.type==='vault'){
+      const u=sm(t);
+      x=lp(climb.sx,climb.ex,u);z=lp(climb.sz,climb.ez,u);
+      const base=lp(climb.sy,climb.ey,sm(t*1.12));
+      const arc=Math.sin(Math.PI*Math.min(1,t*1.08));
+      y=base+(climb.topY+0.16-base)*arc;
+    }else{
+      if(t<0.32){const u=sm(t/0.32);x=lp(climb.sx,climb.hx,u);z=lp(climb.sz,climb.hz,u);y=lp(climb.sy,climb.hangY,u)}
+      else if(t<0.78){const u=sm((t-0.32)/0.46);x=lp(climb.hx,climb.mx,u);z=lp(climb.hz,climb.mz,u);y=lp(climb.hangY,climb.topY-0.8,u)}
+      else{const u=sm((t-0.78)/0.22);x=lp(climb.mx,climb.ex,u);z=lp(climb.mz,climb.ez,u);y=lp(climb.topY-0.8,climb.ey,u)}
+    }
+    player.position.set(x,y,z);
+    player.rotation.y=climb.yaw;
+    playerVelocity.set(0,0,0);velY=0;
+    if(t>=1){climb.active=false;climbCD=0.45;player.position.y=climb.ey;onGround=true;landAbsorb=climb.type==='vault'?0.55:0.22}
+    return true;
+  }
+  let climb={active:false,type:'box',t:0,dur:0.6,sx:0,sz:0,sy:0,ex:0,ez:0,ey:0,hx:0,hz:0,hangY:0,mx:0,mz:0,topY:0,yaw:0};
+  window.updatePlayer=function(dt){if(gameState!==State.PLAYING)return;if(climbCD>0)climbCD-=dt;if(landAbsorb>0)landAbsorb-=dt;if(climb.active||tryStartClimb()){if(stepClimb(dt)){const pr=playerModel.group.userData.playerRig;if(pr&&pr.anim){pr.anim.update(dt,{speed:0,yaw:player.rotation.y,onGround:true,velY:0,want:equipped.weapon||'fist',crouch:landAbsorb>0,dead:playerHealth<=0,look:0,aimDir:null,climb:{type:climb.type,phase:Math.min(1,climb.t)}});pr.pistol.visible=pr.anim.inHand('pistol')}else animatePlayer(playerModel,dt);playerModel.group.visible=!cheats.invisibility}return}{const chEl=el('crosshair');chEl.style.display=(equipped.weapon&&!mapOpen&&!inCar)?'block':'none';if(chEl.style.display!=='none'){const mfac=Math.min(1,Math.hypot(playerVelocity.x,playerVelocity.z)/8);chEl.style.transform='translate(-50%,-50%) scale('+(1+spreadHeat*1.1+mfac*0.55).toFixed(3)+')'}}let ix=joyVec.x,iz=joyVec.y,kx=0,kz=0;if(keys['KeyW']||keys['ArrowUp'])kz+=1;if(keys['KeyS']||keys['ArrowDown'])kz-=1;if(keys['KeyA']||keys['ArrowLeft'])kx-=1;if(keys['KeyD']||keys['ArrowRight'])kx+=1;if(kx||kz){ix=kx;iz=kz}const mag=Math.min(1,Math.hypot(ix,iz));if(mag>0.1){const dx=Math.sin(camYaw),dz=Math.cos(camYaw),rx=-Math.cos(camYaw),rz=Math.sin(camYaw);let wx=dx*iz+rx*ix,wz=dz*iz+rz*ix;const wl=Math.hypot(wx,wz);if(wl>0.001){wx/=wl;wz/=wl}const sp=(cheats.superSpeed?14:7.0)*mag*((crouching||landAbsorb>0)?0.45:((keys['ShiftLeft']||keys['ShiftRight'])?1.55:1));const accelK=onGround?15:5.5;playerVelocity.x+=(wx*sp-playerVelocity.x)*(1-Math.exp(-accelK*dt));playerVelocity.z+=(wz*sp-playerVelocity.z)*(1-Math.exp(-accelK*dt));walkTime+=dt*(6.2+sp*1.55);walkAmount=Math.min(1,walkAmount+dt*8)}else{playerVelocity.x*=Math.exp(-15*dt);playerVelocity.z*=Math.exp(-15*dt);walkAmount=Math.max(0,walkAmount-dt*8)}const horizontalSpeed=Math.hypot(playerVelocity.x,playerVelocity.z);if(horizontalSpeed>0.22&&aimTimer<=0){const moveYaw=Math.atan2(playerVelocity.x,playerVelocity.z);player.rotation.y=lerpAngle(player.rotation.y,moveYaw,1-Math.exp(-18*dt))}if(isFiring&&equipped.weapon)window.doAttack();if(aimTimer>0){aimTimer-=dt;player.rotation.y=lerpAngle(player.rotation.y,camYaw,1-Math.exp(-25*dt))}player.position.x+=playerVelocity.x*dt;player.position.z+=playerVelocity.z*dt;velY-=25*dt;player.position.y+=velY*dt;const floorY=groundHeightAt(player.position.x,player.position.z,Math.max(player.position.y,player.position.y-velY*dt));if(player.position.y<=floorY){if(!onGround){recoilPitch-=Math.min(0.045,Math.max(0,-velY)*0.0055);if(-velY>13)playSound('boom');if(velY<-8)landAbsorb=0.38}player.position.y=floorY;velY=0;if(!onGround)jumpState=2;onGround=true}else onGround=false;player.position.x=Math.max(-235,Math.min(235,player.position.x));player.position.z=Math.max(-235,Math.min(235,player.position.z));resolveCollision(player.position,0.5);collidePlayerWithCars();const playerRig=playerModel.group.userData.playerRig;if(playerRig&&playerRig.anim){
       const wantW=equipped.weapon||'fist',aiming=!!equipped.weapon&&(isFiring||aimTimer>0);
       const look=Math.atan2(Math.sin(camYaw-player.rotation.y),Math.cos(camYaw-player.rotation.y));
-      playerRig.anim.update(dt,{speed:horizontalSpeed,yaw:player.rotation.y,onGround,velY,want:wantW,crouch:crouching,dead:playerHealth<=0,look:Math.abs(look)>2.2?0:look,aimDir:aiming?camera.getWorldDirection(_aimDir):null});
+      playerRig.anim.update(dt,{speed:horizontalSpeed,yaw:player.rotation.y,onGround,velY,want:wantW,crouch:(crouching||landAbsorb>0),dead:playerHealth<=0,look:Math.abs(look)>2.2?0:look,aimDir:aiming?camera.getWorldDirection(_aimDir):null});
       playerRig.pistol.visible=playerRig.anim.inHand('pistol');
       if(deathAnimT>0)deathAnimT=Math.max(0,deathAnimT-dt);
     }else{animatePlayer(playerModel,dt)}if(punchTimer>0){punchTimer-=dt;const t=1-Math.max(0,punchTimer)/PUNCH_DUR;playerModel.arms.R.shoulder.rotation.x=-Math.sin(t*Math.PI)*2.0}if(punchCooldown>0)punchCooldown-=dt;if(weaponCooldown>0)weaponCooldown-=dt;if(playerModel.weaponGroup){const wg=playerModel.weaponGroup;const bz=(typeof wg.userData.baseZ==='number')?wg.userData.baseZ:0.05;wg.position.z+=(bz-wg.position.z)*(1-Math.exp(-25*dt));}if(muzzleFlash){if(shootFlashTimer>0){shootFlashTimer-=dt;muzzleFlash.intensity*=0.6}else muzzleFlash.intensity=0}playerModel.group.visible=!cheats.invisibility};
