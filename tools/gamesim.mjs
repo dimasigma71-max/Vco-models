@@ -355,7 +355,7 @@ const ok=(c,l)=>{if(c){pass++;console.log('  ✓',l)}else{fail++;console.log('  
   ok((carNow().group.userData.steerNodes||[]).length===2,'Гелик: steer-узлы руля найдены (2)');
   {const gRot=carNow().group.rotation.y;carNow().group.rotation.y=0;carNow().group.updateMatrixWorld(true);
    const bb=new THREE.Box3().setFromObject(carNow().group);const sz=bb.getSize(new THREE.Vector3());carNow().group.rotation.y=gRot;
-   ok(sz.z>4.1&&sz.z<4.7&&sz.x>1.8&&sz.x<2.3&&sz.y>1.65&&sz.y<1.95,'Гелик: средний размер как пикап, крыша 1.8, замер '+sz.x.toFixed(1)+'x'+sz.y.toFixed(1)+'x'+sz.z.toFixed(1));}
+   ok(sz.z>5.3&&sz.z<5.95&&sz.x>2.4&&sz.x<2.85&&sz.y>2.15&&sz.y<2.45,'Гелик (1.7, размер по фото GCO): большой внедорожник, крыша 2.3 ниже головы игрока 2.5, замер '+sz.x.toFixed(1)+'x'+sz.y.toFixed(1)+'x'+sz.z.toFixed(1));}
   // --- Гелик: езда, колёса крутятся, руль поворачивается ---
   w.startGame();await step(180);
   w.__vcoTest.tp();w.tryEnterCar();await step(10);
@@ -417,7 +417,7 @@ const ok=(c,l)=>{if(c){pass++;console.log('  ✓',l)}else{fail++;console.log('  
   ok(srcN.includes('#btnEnterCar{position:fixed;right:20px;bottom:232px;width:56px;height:56px'),'кнопка посадки: круг 56px, не налезает на «перезарядку»');
   ok(srcN.includes('#btnRace{position:fixed;right:12px;top:102px')&&!srcN.includes('bottom:190px'),'кнопка гонки маленькая сбоку (справа сверху), не по центру');
   ok(srcN.includes('m.position.set(x,-0.02,z)')&&srcN.includes('0.045,car.position.z-fz*1.75'),'дороги опущены: колёса и ступни не тонут в асфальте');
-  ok(srcN.includes('gclass:[2.05,1.8,4.41]')&&srcN.includes('cullinan:[2.09,1.8,5.11]')&&srcN.includes('pickup:[2.24,1.8,5.63]')&&srcN.includes('lambo:[2.64,1.42,5.2]')&&srcN.includes('bugatti:[2.38,1.4,5.2]'),'размеры по ТЗ: спорткары низкие средние, большие три — один средний с крышей 1.8');
+  ok(srcN.includes('gclass:[2.62,2.3,5.64]')&&srcN.includes('cullinan:[2.09,1.8,5.11]')&&srcN.includes('pickup:[2.24,1.8,5.63]')&&srcN.includes('lambo:[2.64,1.42,5.2]')&&srcN.includes('bugatti:[2.38,1.4,5.2]'),'размеры по ТЗ: спорткары низкие средние, пикап и Роллс с крышей 1.8, Гелик по фото GCO с крышей 2.3');
   // карточка игрока: в игре скрыта, в главном меню видна
   w.startGame();await step(200);
   ok(vis('gameControls'),'в игре после старта');

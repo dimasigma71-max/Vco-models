@@ -1518,7 +1518,7 @@ return{group:g,torsoGroup:tg,headGroup:hg,torso,pelvis,waist,neck,legs,arms,base
   }
 
   /* ===== VCO polish helpers ===== */
-  const PLAYER_HEIGHT=2.5; // игрок 2.5 ед. (голова), плечи ~2.05 ед. Размеры машин — ниже по ТЗ игрока (1.6).
+  const PLAYER_HEIGHT=2.5; // игрок 2.5 ед. (голова), плечи ~2.05 ед. Размеры машин — ниже по ТЗ игрока (1.6/1.7).
   const AXIS_X=new THREE.Vector3(1,0,0);
   const _qa=new THREE.Quaternion(),_qb=new THREE.Quaternion();
 
@@ -2008,10 +2008,12 @@ function createCharAnimator(model,worldScale){
       gclass:'https://raw.githubusercontent.com/dimasigma71-max/Vco-models1/main/gclass.glb',
       cullinan:'https://raw.githubusercontent.com/dimasigma71-max/Vco-models1/main/cullinan.glb'
     };
-    // Размеры по ТЗ игрока (1.6), простые и одинаковые для всех: игрок — голова 2.5, плечи ~2.05.
-    // lambo/bugatti: НИЗКИЕ СРЕДНИЕ (длина 5.2, крыша ~1.4). pickup/gclass/cullinan: ОДИН средний размер —
-    // масштаб по высоте, крыша ровно 1.8 (ниже плеч и головы игрока), ширина ~2.1. police — средний седан.
-    const carSize={lambo:[2.64,1.42,5.2],bugatti:[2.38,1.4,5.2],pickup:[2.24,1.8,5.63],police:[1.94,1.55,5.2],gclass:[2.05,1.8,4.41],cullinan:[2.09,1.8,5.11],default:[2.24,1.84,4.95]}[type]||[2.85,2.35,6.5];
+    // Размеры по ТЗ игрока (1.6/1.7): игрок — голова 2.5, плечи ~2.05.
+    // lambo/bugatti: НИЗКИЕ СРЕДНИЕ (длина 5.2, крыша ~1.4). pickup/cullinan: средний размер,
+    // масштаб по высоте, крыша 1.8 (ниже плеч и головы игрока), ширина ~2.1. police — средний седан.
+    // gclass (1.7): размер по фото Гелика в GCO — большой внедорожник: крыша 2.3 (почти по голову
+    // игрока 2.5, выше плеч), ширина и длина растут вместе с высотой по пропорциям модели.
+    const carSize={lambo:[2.64,1.42,5.2],bugatti:[2.38,1.4,5.2],pickup:[2.24,1.8,5.63],police:[1.94,1.55,5.2],gclass:[2.62,2.3,5.64],cullinan:[2.09,1.8,5.11],default:[2.24,1.84,4.95]}[type]||[2.85,2.35,6.5];
     if(carAssets[type])replaceWithGLB(cg,carAssets[type],new THREE.Vector3(carSize[0],carSize[1],carSize[2]),'vehicle',carMeta);
     if(type==='default')cg.scale.setScalar(1.15); // процедурная машина — средний седан под тот же размер
     return{group:cg,type};
@@ -2126,7 +2128,7 @@ function playSound(n){
   function lerpAngle(a,b,t){let d=b-a;while(d>Math.PI)d-=Math.PI*2;while(d<-Math.PI)d+=Math.PI*2;return a+d*t}
   function resolveCollision(pos,r){for(const b of buildings){const minX=b.x-b.w/2-r,maxX=b.x+b.w/2+r,minZ=b.z-b.d/2-r,maxZ=b.z+b.d/2+r;if(pos.x>minX&&pos.x<maxX&&pos.z>minZ&&pos.z<maxZ){const dx1=pos.x-minX,dx2=maxX-pos.x,dz1=pos.z-minZ,dz2=maxZ-pos.z;const m=Math.min(dx1,dx2,dz1,dz2);if(m===dx1)pos.x=minX;else if(m===dx2)pos.x=maxX;else if(m===dz1)pos.z=minZ;else pos.z=maxZ}}}
   // Игрок пешком не проходит сквозь машины: выталкиваем его из габарита авто (половины — CAR_HALF под новые размеры).
-  const CAR_HALF={default:[1.12,2.47],lambo:[1.32,2.6],bugatti:[1.19,2.6],pickup:[1.12,2.82],police:[0.97,2.6],gclass:[1.03,2.2],cullinan:[1.04,2.56]}; // половины габаритов carSize
+  const CAR_HALF={default:[1.12,2.47],lambo:[1.32,2.6],bugatti:[1.19,2.6],pickup:[1.12,2.82],police:[0.97,2.6],gclass:[1.31,2.82],cullinan:[1.04,2.56]}; // половины габаритов carSize
   function collidePlayerWithCars(){
     if(inCar)return;
     const pr=0.38;
