@@ -355,7 +355,7 @@ const ok=(c,l)=>{if(c){pass++;console.log('  ✓',l)}else{fail++;console.log('  
   ok((carNow().group.userData.steerNodes||[]).length===2,'Гелик: steer-узлы руля найдены (2)');
   {const gRot=carNow().group.rotation.y;carNow().group.rotation.y=0;carNow().group.updateMatrixWorld(true);
    const bb=new THREE.Box3().setFromObject(carNow().group);const sz=bb.getSize(new THREE.Vector3());carNow().group.rotation.y=gRot;
-   ok(sz.z>5.3&&sz.z<5.95&&sz.x>2.4&&sz.x<2.85&&sz.y>2.15&&sz.y<2.45,'Гелик (1.7, размер по фото GCO): большой внедорожник, крыша 2.3 ниже головы игрока 2.5, замер '+sz.x.toFixed(1)+'x'+sz.y.toFixed(1)+'x'+sz.z.toFixed(1));}
+   ok(sz.z>5.6&&sz.z<6.3&&sz.x>2.55&&sz.x<3.0&&sz.y>2.3&&sz.y<2.6,'Гелик (1.9, по фото GCO): большой внедорожник, крыша 2.45 почти до головы игрока 2.5, замер '+sz.x.toFixed(1)+'x'+sz.y.toFixed(1)+'x'+sz.z.toFixed(1));}
   // --- Гелик: езда, колёса крутятся, руль поворачивается ---
   w.startGame();await step(180);
   w.__vcoTest.tp();w.tryEnterCar();await step(10);
@@ -385,6 +385,7 @@ const ok=(c,l)=>{if(c){pass++;console.log('  ✓',l)}else{fail++;console.log('  
   ok(cashM1-cash()===40000,'Роллс-Ройс списан за $40 000 (было '+cashM1+', стало '+cash()+')');
   ok(carNow()&&carNow().type==='cullinan'&&carNow().group.userData.loadedGLB===true,'Cullinan: GLB загрузилась и стоит как личная машина');
   ok(!!carNow().group.userData.wheelMixer&&(carNow().group.userData.steerNodes||[]).length===2,'Cullinan: анимации wheel_spin + steer подключены');
+  {const cRot=carNow().group.rotation.y;carNow().group.rotation.y=0;carNow().group.updateMatrixWorld(true);const bb2=new THREE.Box3().setFromObject(carNow().group);const sz2=bb2.getSize(new THREE.Vector3());carNow().group.rotation.y=cRot;ok(sz2.y>2.3&&sz2.y<2.6&&sz2.z>6.5&&sz2.z<7.4,'Роллс (1.9): размер Гелика, крыша '+sz2.y.toFixed(1)+' при длине '+sz2.z.toFixed(1));}
   const sellBtn=w.document.getElementById('shopSell');
   ok(sellBtn&&!sellBtn.classList.contains('hidden')&&sellBtn.textContent.includes('20000'),'кнопка продажи Cullinan видна: '+(sellBtn?sellBtn.textContent:'нет кнопки'));
   const cashM2=cash();
@@ -417,7 +418,7 @@ const ok=(c,l)=>{if(c){pass++;console.log('  ✓',l)}else{fail++;console.log('  
   ok(srcN.includes('#btnEnterCar{position:fixed;right:20px;bottom:232px;width:56px;height:56px'),'кнопка посадки: круг 56px, не налезает на «перезарядку»');
   ok(srcN.includes('#btnRace{position:fixed;right:12px;top:102px')&&!srcN.includes('bottom:190px'),'кнопка гонки маленькая сбоку (справа сверху), не по центру');
   ok(srcN.includes('m.position.set(x,-0.02,z)')&&srcN.includes('0.045,car.position.z-fz*1.75'),'дороги опущены: колёса и ступни не тонут в асфальте');
-  ok(srcN.includes('gclass:[2.62,2.3,5.64]')&&srcN.includes('cullinan:[2.09,1.8,5.11]')&&srcN.includes('pickup:[2.24,1.8,5.63]')&&srcN.includes('lambo:[2.64,1.42,5.2]')&&srcN.includes('bugatti:[2.38,1.4,5.2]'),'размеры по ТЗ: спорткары низкие средние, пикап и Роллс с крышей 1.8, Гелик по фото GCO с крышей 2.3');
+  ok(srcN.includes('gclass:[2.79,2.45,5.97]')&&srcN.includes('cullinan:[2.85,2.45,6.97]')&&!srcN.includes('"lambo":"data:model/gltf-binary')&&!srcN.includes('"bugatti":"data:model/gltf-binary')&&!srcN.includes('"pickup":"data:model/gltf-binary')&&!srcN.includes('id="btnWeapon"'),'размеры 1.9: Гелик и Роллс одного роста (крыша 2.45), удалённых моделей и кнопки выбора оружия больше нет');
   // карточка игрока: в игре скрыта, в главном меню видна
   w.startGame();await step(200);
   ok(vis('gameControls'),'в игре после старта');
@@ -494,6 +495,39 @@ const ok=(c,l)=>{if(c){pass++;console.log('  ✓',l)}else{fail++;console.log('  
   ok(w.__vcoTest.inCar()===true,'ПК: клавиша E сажает в машину');
   key('KeyE',true);key('KeyE',false);await step(10);
   ok(w.__vcoTest.inCar()===false,'ПК: клавиша E высаживает из машины');
+
+  // --- Секция P: админ-панель (1.9) ---
+  console.log('\n== P: Админ-панель ==');
+  w.showSettings('menu');await step(5);
+  ok(w.document.getElementById('adminRow').style.display==='flex','админка: кнопка панели видна в настройках при любом нике');
+  w.document.getElementById('btnAdminPanel').dispatchEvent(new w.Event('click',{bubbles:true}));await step(5);
+  ok(!w.document.getElementById('adminAuthMenu').classList.contains('hidden'),'админка: открывается вход по паролю');
+  {const ap=w.document.getElementById('adminPassInput');ap.value='wrong';
+   w.document.getElementById('btnAdminAuthConfirm').dispatchEvent(new w.Event('click',{bubbles:true}));await step(5);
+   ok(w.document.getElementById('adminAuthError').textContent.includes('Неверный'),'админка: неверный пароль отклоняется');
+   ap.value='ad999777';
+   w.document.getElementById('btnAdminAuthConfirm').dispatchEvent(new w.Event('click',{bubbles:true}));await step(10);
+   ok(!w.document.getElementById('adminMenu').classList.contains('hidden'),'админка: верный пароль открывает панель');
+   ok(w.document.getElementById('adminContent').textContent.includes('$100 000'),'админка: вкладка денег с кнопками начисления');
+   w.document.getElementById('btnAdminBack').dispatchEvent(new w.Event('click',{bubbles:true}));await step(10);}
+
+  // --- Секция Q: меню оружия (1.9) ---
+  console.log('\n== Q: Меню оружия ==');
+  w.startGame();await step(150);
+  if(w.__vcoTest.inCar()){w.exitCar();await step(10)}
+  ok(w.document.getElementById('btnWeapon')===null,'меню оружия: отдельной кнопки выбора оружия нет');
+  {const ammoEl=w.document.getElementById('ammoDisplay'),menuEl=w.document.getElementById('weaponMenu');
+   w.updateUI();await step(3);
+   ok(!ammoEl.classList.contains('hidden'),'меню оружия: кнопка боеприпасов видна в игре всегда');
+   ammoEl.dispatchEvent(new w.MouseEvent('click',{bubbles:true}));await step(3);
+   ok(!menuEl.classList.contains('hidden'),'меню оружия: открывается по кнопке боеприпасов');
+   ammoEl.dispatchEvent(new w.MouseEvent('click',{bubbles:true}));await step(3);
+   ok(menuEl.classList.contains('hidden'),'меню оружия: закрывается повторным нажатием');
+   key('KeyW',true);await step(10);
+   ammoEl.dispatchEvent(new w.MouseEvent('click',{bubbles:true}));await step(3);
+   ok(!menuEl.classList.contains('hidden'),'меню оружия: открывается даже на бегу (W зажата)');
+   key('KeyW',false);
+   ammoEl.dispatchEvent(new w.MouseEvent('click',{bubbles:true}));await step(3);}
 
   console.log('\n== ОТЧЁТ ==');
   const loaded=infolog.filter(l=>l.includes('Модель успешно загружена')).length;
