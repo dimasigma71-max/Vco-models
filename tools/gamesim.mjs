@@ -464,6 +464,37 @@ const ok=(c,l)=>{if(c){pass++;console.log('  ✓',l)}else{fail++;console.log('  
   ok(Math.abs(lxN)>=1.35||Math.abs(lzN)>=2.5,'столкновение: игрок вытолкнут из машины (local x='+lxN.toFixed(2)+', z='+lzN.toFixed(2)+')');
   ok(Math.hypot(ddx,ddz)>0.5,'столкновение: игрок не в центре машины');
 
+  // --- Секция O: ПК-управление (1.8) ---
+  console.log('\n== O: ПК-управление ==');
+  if(w.__vcoTest.inCar()){w.exitCar();await step(10)}
+  w.__vcoTest.setCamYaw(0);
+  key('KeyW',false);key('ShiftLeft',false);
+  G.player.position.set(0,0,-70);await step(25);
+  {const x0=G.player.position.x,z0=G.player.position.z;
+   key('KeyW',true);await step(90);key('KeyW',false);
+   const dWalk=Math.hypot(G.player.position.x-x0,G.player.position.z-z0);
+   G.player.position.set(0,0,-70);await step(25);
+   key('KeyW',true);key('ShiftLeft',true);await step(90);key('KeyW',false);key('ShiftLeft',false);
+   const dSprint=Math.hypot(G.player.position.x,G.player.position.z+70);
+   ok(dWalk>3&&dSprint>dWalk*1.35,'ПК: Shift — бег быстрее ходьбы (ход '+dWalk.toFixed(1)+' м, бег '+dSprint.toFixed(1)+' м)');}
+  key('KeyC',true);key('KeyC',false);
+  ok(w.__vcoTest.crouch()===true,'ПК: клавиша C включает присед');
+  key('KeyC',true);key('KeyC',false);
+  ok(w.__vcoTest.crouch()===false,'ПК: клавиша C выключает присед');
+  {const fm=w.document.getElementById('fullMap');
+   key('KeyM',true);key('KeyM',false);
+   ok(!fm.classList.contains('hidden'),'ПК: клавиша M открывает карту');
+   key('KeyM',true);key('KeyM',false);
+   ok(fm.classList.contains('hidden'),'ПК: клавиша M закрывает карту');}
+  {const z0=w.__vcoTest.camZoom();
+   for(let i=0;i<3;i++){const we=new w.Event('wheel',{bubbles:true,cancelable:true});Object.defineProperty(we,'deltaY',{value:120});w.dispatchEvent(we);}
+   ok(w.__vcoTest.camZoom()>z0+0.15,'ПК: колесо мыши меняет зум камеры ('+z0.toFixed(2)+' -> '+w.__vcoTest.camZoom().toFixed(2)+')');}
+  w.__vcoTest.tp();await step(5);
+  key('KeyE',true);key('KeyE',false);await step(10);
+  ok(w.__vcoTest.inCar()===true,'ПК: клавиша E сажает в машину');
+  key('KeyE',true);key('KeyE',false);await step(10);
+  ok(w.__vcoTest.inCar()===false,'ПК: клавиша E высаживает из машины');
+
   console.log('\n== ОТЧЁТ ==');
   const loaded=infolog.filter(l=>l.includes('Модель успешно загружена')).length;
   const loadErr=infolog.filter(l=>l.includes('Ошибка загрузки')).length;
