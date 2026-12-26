@@ -991,8 +991,8 @@ function initApp(){
     clearShopStage();
     const it=items[k];if(!it||!shopScene||!shopCamera)return;
     if(it.type==='vehicles'){
-      const car=createCarModel(k,carColor(k));shopStageObject=car.group;shopStageObject.position.set(0,0,0);shopStageObject.rotation.y=Math.PI*.82;shopStageObject.scale.setScalar(0.92);shopStageKind='vehicle';
-      shopCamera.position.set(8.6,4.6,9.6);shopCamera.lookAt(0,.9,0);
+      const car=createCarModel(k,carColor(k));shopStageObject=car.group;shopStageObject.position.set(0,0,0);shopStageObject.rotation.y=Math.PI*.82;shopStageObject.scale.setScalar(1.22);shopStageKind='vehicle';
+      shopCamera.position.set(7.0,3.8,7.8);shopCamera.lookAt(0,.9,0);
     }else if(it.type==='weapons'){
       shopStageObject=k==='pistol'?createPistolModel():createAK47Model();
       shopStageObject.position.set(0,.85,0);shopStageObject.rotation.set(.25,.45,.1);{const ws=k==='pistol'?1.0:0.7;shopStageObject.scale.set(ws,ws,ws)}shopStageKind='weapon';
@@ -1518,7 +1518,7 @@ return{group:g,torsoGroup:tg,headGroup:hg,torso,pelvis,waist,neck,legs,arms,base
   }
 
   /* ===== VCO polish helpers ===== */
-  const PLAYER_HEIGHT=2.5; // КАНОН МАСШТАБА: игрок 2.5 ед. = 1.75 м, 1 ед. = 0.7 м. Все машины ниже — настоящие метры x10/7.
+  const PLAYER_HEIGHT=2.5; // игрок 2.5 ед. (голова), плечи ~2.05 ед. Размеры машин — ниже по ТЗ игрока (1.6).
   const AXIS_X=new THREE.Vector3(1,0,0);
   const _qa=new THREE.Quaternion(),_qb=new THREE.Quaternion();
 
@@ -1788,7 +1788,7 @@ function createCharAnimator(model,worldScale){
     if(!url)return;
     loadGLB(url,kind,(model,gltf)=>{
       optimizeLoadedModel(model);
-      fitModelToBox(model,targetSize);
+      fitModelToBox(model,targetSize,meta&&meta.byHeight); // большие три машины масштабируем по высоте: крыша ровно 1.8
       if(meta&&meta.animWheels&&gltf&&gltf.animations){
         // Новые машины (G-Class, Cullinan): собственные анимации модели —
         // wheel_spin крутит колёса, steer_* поворачиваются за рулём.
@@ -1999,7 +1999,7 @@ function createCharAnimator(model,worldScale){
     cg.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true}});
     // Все машины смотрят носом в +Z группы: lambo/police GLB — нос в +X (мета была перевёрнута на π и путала перед/зад),
     // bugatti — нос в +Z, pickup — нос в +X. Единый разворот => в лобби все передом к камере, в игре все едут лицом вперёд.
-    const carMeta={rotationY:(type==='bugatti'||type==='gclass'||type==='cullinan')?0:-Math.PI/2,noseAxis:(type==='bugatti'||type==='gclass'||type==='cullinan')?'z':'x',noseSign:1,animWheels:(type==='gclass'||type==='cullinan')};
+    const carMeta={rotationY:(type==='bugatti'||type==='gclass'||type==='cullinan')?0:-Math.PI/2,noseAxis:(type==='bugatti'||type==='gclass'||type==='cullinan')?'z':'x',noseSign:1,animWheels:(type==='gclass'||type==='cullinan'),byHeight:(type==='pickup'||type==='gclass'||type==='cullinan')};
     const carAssets={
       lambo:'https://raw.githubusercontent.com/dimasigma71-max/Vco-models1/main/lambo.glb',
       bugatti:'https://raw.githubusercontent.com/dimasigma71-max/Vco-models1/main/bugatti.glb',
@@ -2008,13 +2008,12 @@ function createCharAnimator(model,worldScale){
       gclass:'https://raw.githubusercontent.com/dimasigma71-max/Vco-models1/main/gclass.glb',
       cullinan:'https://raw.githubusercontent.com/dimasigma71-max/Vco-models1/main/cullinan.glb'
     };
-    // Размеры ФИНАЛЬНЫЕ (не трогать без пересчёта): настоящие габариты моделей в метрах x10/7
-    // (игрок 2.5 ед.=1.75м), пропорции каждой GLB сохранены масштабом по длине.
-    // lambo Huracan 4.52x2.03x1.17м, bugatti Chiron 4.54x2.04x1.21м, pickup F-Series 6.0x2.03x1.92м,
-    // police седан 4.99x1.86x1.49м, gclass G63 4.85x2.26x1.98м, cullinan 5.35x2.18x1.88м.
-    const carSize={lambo:[3.28,1.76,6.47],bugatti:[2.97,1.75,6.49],pickup:[3.42,2.74,8.57],police:[2.66,2.12,7.13],gclass:[3.23,2.83,6.92],cullinan:[3.12,2.69,7.64],default:[2.83,2.32,6.24]}[type]||[2.85,2.35,6.5];
+    // Размеры по ТЗ игрока (1.6), простые и одинаковые для всех: игрок — голова 2.5, плечи ~2.05.
+    // lambo/bugatti: НИЗКИЕ СРЕДНИЕ (длина 5.2, крыша ~1.4). pickup/gclass/cullinan: ОДИН средний размер —
+    // масштаб по высоте, крыша ровно 1.8 (ниже плеч и головы игрока), ширина ~2.1. police — средний седан.
+    const carSize={lambo:[2.64,1.42,5.2],bugatti:[2.38,1.4,5.2],pickup:[2.24,1.8,5.63],police:[1.94,1.55,5.2],gclass:[2.05,1.8,4.41],cullinan:[2.09,1.8,5.11],default:[2.24,1.84,4.95]}[type]||[2.85,2.35,6.5];
     if(carAssets[type])replaceWithGLB(cg,carAssets[type],new THREE.Vector3(carSize[0],carSize[1],carSize[2]),'vehicle',carMeta);
-    if(type==='default')cg.scale.setScalar(1.45); // процедурная машина в том же масштабе мира (6.2м седан)
+    if(type==='default')cg.scale.setScalar(1.15); // процедурная машина — средний седан под тот же размер
     return{group:cg,type};
   }
   const carColor=vt=>vt==='lambo'?0x111111:vt==='bugatti'?0x1768d3:vt==='pickup'?0x777777:vt==='gclass'?0x2e2e33:vt==='cullinan'?0x14161c:0xd63031;
@@ -2127,7 +2126,7 @@ function playSound(n){
   function lerpAngle(a,b,t){let d=b-a;while(d>Math.PI)d-=Math.PI*2;while(d<-Math.PI)d+=Math.PI*2;return a+d*t}
   function resolveCollision(pos,r){for(const b of buildings){const minX=b.x-b.w/2-r,maxX=b.x+b.w/2+r,minZ=b.z-b.d/2-r,maxZ=b.z+b.d/2+r;if(pos.x>minX&&pos.x<maxX&&pos.z>minZ&&pos.z<maxZ){const dx1=pos.x-minX,dx2=maxX-pos.x,dz1=pos.z-minZ,dz2=maxZ-pos.z;const m=Math.min(dx1,dx2,dz1,dz2);if(m===dx1)pos.x=minX;else if(m===dx2)pos.x=maxX;else if(m===dz1)pos.z=minZ;else pos.z=maxZ}}}
   // Игрок пешком не проходит сквозь машины: выталкиваем его из габарита авто (половины — CAR_HALF под новые размеры).
-  const CAR_HALF={default:[1.42,3.12],lambo:[1.64,3.23],bugatti:[1.49,3.25],pickup:[1.71,4.29],police:[1.33,3.57],gclass:[1.62,3.46],cullinan:[1.56,3.82]}; // половины финальных габаритов carSize
+  const CAR_HALF={default:[1.12,2.47],lambo:[1.32,2.6],bugatti:[1.19,2.6],pickup:[1.12,2.82],police:[0.97,2.6],gclass:[1.03,2.2],cullinan:[1.04,2.56]}; // половины габаритов carSize
   function collidePlayerWithCars(){
     if(inCar)return;
     const pr=0.38;
